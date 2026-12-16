@@ -1,0 +1,194 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { ClientWSMessage } from './src/engine/types.ts';
+import { RoomManager } from './src/server/roomManager.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '100kb' }));
+
+  const roomManager = new RoomManager();
+
+  // ==================== REST API ====================
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, serverNow: Date.now() });
+  });
+
+  app.get('/api/history', (_req, res) => {
+    res.json({ history: roomManager.getHistory() });
+  });
+
+  app.get('/api/rooms/:code/status', (req, res) => {
+    const summary = roomManager.getRoomSummary(req.params.code);
+    res.json(summary);
+  });
+
+  app.post('/api/rooms', (req, res) => {
+    const { playerName, avatarId, totalRounds } = req.body ?? {};
+    const result = roomManager.createRoom({
+      playerName,
+      avatarId,
+      totalRounds,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      room: result.room,
+      playerId: result.playerId,
+      sessionToken: result.sessionToken,
+    });
+  });
+
+  app.post('/api/rooms/:code/join', (req, res) => {
+    const { playerName, avatarId } = req.body ?? {};
+    const result = roomManager.joinRoom({
+      code: req.params.code,
+      playerName,
+      avatarId,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      room: result.room,
+      playerId: result.playerId,
+      sessionToken: result.sessionToken,
+    });
+  });
+
+  app.post('/api/rooms/:code/reconnect', (req, res) => {
+    const { playerId, sessionToken } = req.body ?? {};
+    if (typeof playerId !== 'string' || typeof sessionToken !== 'string') {
+      res.status(400).json({ error: 'بيانات الجلسة غير مكتملة.' });
+      return;
+    }
+    const result = roomManager.reconnectPlayer({
+      code: req.params.code,
+      playerId,
+      sessionToken,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ room: result.room });
+  });
+
+  // ==================== Frontend Serving ====================
+
+  if (!IS_PRODUCTION) {
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  // ==================== HTTP + WebSocket Server ====================
+
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+  wss.on('connection', (ws: WebSocket) => {
+    ws.on('message', (raw) => {
+      try {
+        const parsed = JSON.parse(String(raw)) as ClientWSMessage;
+        if (!parsed || typeof parsed.type !== 'string') return;
+
+        switch (parsed.type) {
+          case 'ping':
+            if (ws.readyState === ws.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'pong',
+                  clientTime: parsed.clientTime,
+                  serverNow: Date.now(),
+                }),
+              );
+            }
+            break;
+          case 'auth:subscribe':
+            roomManager.subscribeSocket(ws, parsed.roomCode, parsed.playerId, parsed.sessionToken);
+            break;
+          case 'player:toggle_ready':
+            roomManager.handleToggleReady(ws);
+            break;
+          case 'player:update_profile':
+            roomManager.handleUpdateProfile(ws, parsed.name, parsed.avatarId);
+            break;
+          case 'room:update_settings':
+            roomManager.handleUpdateSettings(ws, {
+              totalRounds: parsed.totalRounds,
+              categories: parsed.categories,
+            });
+            break;
+          case 'room:start_round':
+          case 'room:next_round':
+            roomManager.handleStartRound(ws);
+            break;
+          case 'round:sync_answers':
+            roomManager.handleSyncAnswers(ws, parsed.answers);
+            break;
+          case 'round:autobus_complete':
+            roomManager.handleAutobusComplete(ws, parsed.answers);
+            break;
+          case 'review:cast_vote':
+            roomManager.handleCastVote(ws, parsed.answerKey, parsed.approve);
+            break;
+          case 'review:finalize_voting':
+            roomManager.handleFinalizeVoting(ws);
+            break;
+          case 'room:play_again':
+            roomManager.handlePlayAgain(ws);
+            break;
+          case 'room:leave':
+            roomManager.handleLeaveRoom(ws);
+            break;
+        }
+      } catch (error) {
+        console.error('WebSocket message handling error:', error);
+      }
+    });
+
+    ws.on('close', () => {
+      roomManager.handleDisconnect(ws);
+    });
+
+    ws.on('error', () => {
+      roomManager.handleDisconnect(ws);
+    });
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Autobus Complete server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

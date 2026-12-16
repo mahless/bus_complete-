@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe persistent game profile and lifetime statistics owned by an authenticated player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Player Arabic or Latin display name shown in game rooms."
+        },
+        "avatarId": {
+          "type": "string",
+          "enum": [
+            "bus_captain",
+            "desert_fox",
+            "falcon",
+            "jasmine",
+            "nile_cat",
+            "lantern",
+            "compass",
+            "camel"
+          ],
+          "description": "Selected geometric avatar identifier."
+        },
+        "matchesPlayed": {
+          "type": "integer",
+          "description": "Total completed matches recorded for this user."
+        },
+        "matchesWon": {
+          "type": "integer",
+          "description": "Total matches finished in rank 1."
+        },
+        "totalPoints": {
+          "type": "integer",
+          "description": "Lifetime accumulated points."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest single-match score achieved."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarId",
+        "matchesPlayed",
+        "matchesWon",
+        "totalPoints",
+        "bestScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed match history record owned by a signed-in player.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique match archive ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player who owns this history entry."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Invite code of the room where the match was played."
+        },
+        "winnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Display name of the match winner."
+        },
+        "winnerScore": {
+          "type": "integer",
+          "description": "Final score of the match winner."
+        },
+        "totalRounds": {
+          "type": "integer",
+          "description": "Number of rounds played in this match."
+        },
+        "categoriesCount": {
+          "type": "integer",
+          "description": "Number of categories used in this match."
+        },
+        "letters": {
+          "type": "array",
+          "description": "List of Arabic letters drawn during the match (max 15)."
+        },
+        "players": {
+          "type": "array",
+          "description": "Snapshot summary of ranked players in this match (max 16)."
+        },
+        "finishedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the match finished."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was persisted."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "roomCode",
+        "winnerName",
+        "winnerScore",
+        "totalRounds",
+        "categoriesCount",
+        "letters",
+        "players",
+        "finishedAt",
+        "createdAt"
+      ]
+    },
+    "CloudRoomSnapshot": {
+      "title": "CloudRoomSnapshot",
+      "description": "Cloud-backed room session record owned and managed by a signed-in host.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Room invite code matching the document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room host."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "playing", "reviewing", "results", "finished", "archived"],
+          "description": "Lifecycle status of the room; 'archived' is terminal and immutable."
+        },
+        "totalRounds": {
+          "type": "integer",
+          "description": "Configured total rounds (1-10)."
+        },
+        "categoriesCount": {
+          "type": "integer",
+          "description": "Number of active categories (2-12)."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Current number of players in the room (1-16)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "status",
+        "totalRounds",
+        "categoriesCount",
+        "playerCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudRoomPlayer": {
+      "title": "CloudRoomPlayer",
+      "description": "Participant record inside a cloud room subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated player UID."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Parent room code."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Player name in the room."
+        },
+        "totalScore": {
+          "type": "integer",
+          "description": "Player score in this room."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player joined."
+        }
+      },
+      "required": ["uid", "roomCode", "displayName", "totalScore", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user game profile and lifetime statistics (owner-only read/write, zero PII)."
+    },
+    "/matchRecords/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Owner-scoped immutable match history records for cross-device history and stats."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/CloudRoomSnapshot" },
+      "description": "Host-owned cloud room session snapshots."
+    },
+    "/rooms/{roomCode}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/CloudRoomPlayer" },
+      "description": "Room participants subcollection gated by parent room existence and host ownership."
+    }
+  }
+}

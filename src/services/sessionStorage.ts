@@ -1,0 +1,114 @@
+import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
+
+const PROFILE_KEY = 'autobus_player_profile_v1';
+const SESSION_KEY = 'autobus_active_session_v1';
+const SOUND_KEY = 'autobus_sound_enabled_v1';
+const DRAFTS_PREFIX = 'autobus_drafts_v1_';
+
+export function loadPlayerProfile(): PlayerProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return { name: '', avatarId: 'bus_captain' };
+    const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    return {
+      name: typeof parsed.name === 'string' ? parsed.name.slice(0, 24) : '',
+      avatarId: (parsed.avatarId as AvatarId) || 'bus_captain',
+    };
+  } catch {
+    return { name: '', avatarId: 'bus_captain' };
+  }
+}
+
+export function savePlayerProfile(profile: PlayerProfile): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadActiveSession(): SessionCredentials | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SessionCredentials>;
+    if (
+      typeof parsed.roomCode === 'string' &&
+      typeof parsed.playerId === 'string' &&
+      typeof parsed.sessionToken === 'string'
+    ) {
+      return {
+        roomCode: parsed.roomCode,
+        playerId: parsed.playerId,
+        sessionToken: parsed.sessionToken,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveSession(creds: SessionCredentials): void {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(creds));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearActiveSession(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadRoundDrafts(roomCode: string, roundNumber: number): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(`${DRAFTS_PREFIX}${roomCode}_${roundNumber}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveRoundDrafts(
+  roomCode: string,
+  roundNumber: number,
+  answers: Record<string, string>,
+): void {
+  try {
+    localStorage.setItem(`${DRAFTS_PREFIX}${roomCode}_${roundNumber}`, JSON.stringify(answers));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearRoundDrafts(roomCode: string, roundNumber: number): void {
+  try {
+    localStorage.removeItem(`${DRAFTS_PREFIX}${roomCode}_${roundNumber}`);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadSoundEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(SOUND_KEY);
+    return raw === null ? true : raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveSoundEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(SOUND_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore
+  }
+}
