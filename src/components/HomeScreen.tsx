@@ -16,6 +16,7 @@ interface HomeScreenProps {
   onDismissSession: () => void;
   loadingAction: 'create' | 'join' | 'resume' | null;
   errorMessage: string | null;
+  errorNeedsRefresh?: boolean;
   onClearError: () => void;
 }
 
@@ -30,6 +31,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onDismissSession,
   loadingAction,
   errorMessage,
+  errorNeedsRefresh = false,
   onClearError,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
@@ -242,9 +244,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {errorMessage && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-800"
+                  className="rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-800 flex flex-wrap items-center justify-between gap-2.5"
                 >
-                  {errorMessage}
+                  <span>{errorMessage}</span>
+                  {errorNeedsRefresh && (
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>تحديث التطبيق</span>
+                    </button>
+                  )}
                 </div>
               )}
 

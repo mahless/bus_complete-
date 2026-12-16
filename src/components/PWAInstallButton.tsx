@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
+import { useRegisterBackOverlay } from '../hooks/useMobileBackNavigation.ts';
 import { usePWAInstall } from '../pwa/usePWAInstall.ts';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  useRegisterBackOverlay(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     return null;

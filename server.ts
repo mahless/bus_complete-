@@ -2,7 +2,6 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientWSMessage } from './src/engine/types.ts';
 import { RoomManager } from './src/server/roomManager.ts';
@@ -19,6 +18,12 @@ async function startServer() {
   app.use(express.json({ limit: '100kb' }));
 
   const roomManager = new RoomManager();
+
+  // Never allow proxies or PWA service workers to cache dynamic API responses
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    next();
+  });
 
   // ==================== REST API ====================
 
@@ -92,6 +97,7 @@ async function startServer() {
   // ==================== Frontend Serving ====================
 
   if (!IS_PRODUCTION) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

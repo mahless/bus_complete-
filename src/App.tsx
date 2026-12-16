@@ -18,6 +18,12 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { ResultsScreen } from './components/ResultsScreen.tsx';
 import { ReviewScreen } from './components/ReviewScreen.tsx';
 import {
+  getGuardState,
+  useMobileBackNavigation,
+  useRegisterBackOverlay,
+} from './hooks/useMobileBackNavigation.ts';
+import { apiJson, warmUpServer } from './services/apiClient.ts';
+import {
   ensureCloudUserProfile,
   fetchCloudMatchHistory,
   saveCloudMatchAndStats,
@@ -52,6 +58,7 @@ export default function App() {
   const [wsState, setWsState] = useState<ConnectionState>('disconnected');
   const [loadingAction, setLoadingAction] = useState<'create' | 'join' | 'resume' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorNeedsRefresh, setErrorNeedsRefresh] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<MatchHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -63,6 +70,7 @@ export default function App() {
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [cloudProfile, setCloudProfile] = useState<CloudUserProfile | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Read optional invite room code from URL (?room=CODE)
   const [initialRoomCode] = useState<string>(() => {
@@ -82,22 +90,18 @@ export default function App() {
   profileRef.current = profile;
   cloudProfileRef.current = cloudProfile;
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, durationMs = 4000) => {
     setToastMessage(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastMessage(null), 4000);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), durationMs);
   }, []);
 
   const fetchHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
       const [localRecords, cloudRecords] = await Promise.all([
-        fetch('/api/history')
-          .then(async (res) => {
-            if (!res.ok) return [] as MatchHistoryRecord[];
-            const data = (await res.json()) as { history?: MatchHistoryRecord[] };
-            return Array.isArray(data.history) ? data.history : [];
-          })
+        apiJson<{ history?: MatchHistoryRecord[] }>('/api/history', { method: 'GET' }, 1)
+          .then((res) => (res.ok && Array.isArray(res.data.history) ? res.data.history : []))
           .catch(() => [] as MatchHistoryRecord[]),
         cloudUserRef.current
           ? fetchCloudMatchHistory(cloudUserRef.current.uid).catch(() => [] as MatchHistoryRecord[])
@@ -179,8 +183,9 @@ export default function App() {
     });
   }
 
-  // Cleanup on unmount
+  // Wake up backend server on boot (helpful for installed PWAs & cold starts) and cleanup on unmount
   useEffect(() => {
+    warmUpServer();
     return () => {
       realtimeRef.current?.disconnect();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -292,30 +297,30 @@ export default function App() {
 
     let cancelled = false;
     (async () => {
-      try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(existing.roomCode)}/reconnect`, {
+      const result = await apiJson<{ room: PublicRoomState }>(
+        `/api/rooms/${encodeURIComponent(existing.roomCode)}/reconnect`,
+        {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             playerId: existing.playerId,
             sessionToken: existing.sessionToken,
           }),
-        });
-        if (!res.ok) {
+        },
+        1,
+      );
+      if (cancelled) return;
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 404) {
           clearActiveSession();
-          if (!cancelled) setSavedSession(null);
-          return;
+          setSavedSession(null);
         }
-        const data = (await res.json()) as { room: PublicRoomState };
-        if (cancelled) return;
-        setActiveCreds(existing);
-        setRoom(data.room);
-        prevPhaseRef.current = data.room.phase;
-        setView('room');
-        realtimeRef.current?.connect(existing);
-      } catch {
-        // Keep saved session banner visible for manual retry if server temporarily unreachable
+        return;
       }
+      setActiveCreds(existing);
+      setRoom(result.data.room);
+      prevPhaseRef.current = result.data.room.phase;
+      setView('room');
+      realtimeRef.current?.connect(existing);
     })();
 
     return () => {
@@ -395,25 +400,31 @@ export default function App() {
     const trimmedName = profile.name.trim();
     if (!trimmedName) {
       setErrorMessage('يرجى إدخال اسمك أولًا.');
+      setErrorNeedsRefresh(false);
       return;
     }
     setLoadingAction('create');
     setErrorMessage(null);
+    setErrorNeedsRefresh(false);
     try {
-      const res = await fetch('/api/rooms', {
+      const result = await apiJson<{
+        room: PublicRoomState;
+        playerId: string;
+        sessionToken: string;
+      }>('/api/rooms', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           playerName: trimmedName,
           avatarId: profile.avatarId,
           totalRounds,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMessage(data.error || 'تعذر إنشاء الغرفة، حاول مجددًا.');
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
       }
+      const { data } = result;
       const creds: SessionCredentials = {
         roomCode: data.room.code,
         playerId: data.playerId,
@@ -433,8 +444,6 @@ export default function App() {
           // Logged via handleFirestoreError
         });
       }
-    } catch {
-      setErrorMessage('تعذر الاتصال بالخادم، تحقق من اتصال الإنترنت.');
     } finally {
       setLoadingAction(null);
     }
@@ -445,28 +454,35 @@ export default function App() {
     const cleanCode = code.trim().toUpperCase();
     if (!trimmedName) {
       setErrorMessage('يرجى إدخال اسمك أولًا.');
+      setErrorNeedsRefresh(false);
       return;
     }
     if (!cleanCode) {
       setErrorMessage('أدخل رمز الغرفة للانضمام.');
+      setErrorNeedsRefresh(false);
       return;
     }
     setLoadingAction('join');
     setErrorMessage(null);
+    setErrorNeedsRefresh(false);
     try {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
+      const result = await apiJson<{
+        room: PublicRoomState;
+        playerId: string;
+        sessionToken: string;
+      }>(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           playerName: trimmedName,
           avatarId: profile.avatarId,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMessage(data.error || 'تعذر الانضمام إلى الغرفة.');
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
       }
+      const { data } = result;
       const creds: SessionCredentials = {
         roomCode: data.room.code,
         playerId: data.playerId,
@@ -479,12 +495,10 @@ export default function App() {
       prevPhaseRef.current = data.room.phase;
       setView('room');
       realtimeRef.current?.connect(creds);
-      // Clean ?room= param from URL bar once joined
+      // Clean ?room= param from URL bar once joined while preserving back-navigation guard
       if (window.location.search) {
-        window.history.replaceState({}, '', '/');
+        window.history.replaceState(getGuardState(), '', '/');
       }
-    } catch {
-      setErrorMessage('تعذر الاتصال بالخادم، تحقق من اتصال الإنترنت.');
     } finally {
       setLoadingAction(null);
     }
@@ -494,29 +508,32 @@ export default function App() {
     if (!savedSession) return;
     setLoadingAction('resume');
     setErrorMessage(null);
+    setErrorNeedsRefresh(false);
     try {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(savedSession.roomCode)}/reconnect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playerId: savedSession.playerId,
-          sessionToken: savedSession.sessionToken,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        clearActiveSession();
-        setSavedSession(null);
-        setErrorMessage(data.error || 'انتهت هذه الجلسة.');
+      const result = await apiJson<{ room: PublicRoomState }>(
+        `/api/rooms/${encodeURIComponent(savedSession.roomCode)}/reconnect`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            playerId: savedSession.playerId,
+            sessionToken: savedSession.sessionToken,
+          }),
+        },
+      );
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 404) {
+          clearActiveSession();
+          setSavedSession(null);
+        }
+        setErrorMessage(result.error || 'انتهت هذه الجلسة.');
+        setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
       }
       setActiveCreds(savedSession);
-      setRoom(data.room);
-      prevPhaseRef.current = data.room.phase;
+      setRoom(result.data.room);
+      prevPhaseRef.current = result.data.room.phase;
       setView('room');
       realtimeRef.current?.connect(savedSession);
-    } catch {
-      setErrorMessage('تعذر استعادة الجلسة، حاول مجددًا.');
     } finally {
       setLoadingAction(null);
     }
@@ -528,6 +545,7 @@ export default function App() {
   };
 
   const handleLeaveRoom = () => {
+    setShowLeaveConfirm(false);
     realtimeRef.current?.leaveRoom();
     // Fallback local cleanup if socket is temporarily disconnected
     setTimeout(() => {
@@ -541,6 +559,18 @@ export default function App() {
       }
     }, 350);
   };
+
+  useRegisterBackOverlay(showLeaveConfirm, () => setShowLeaveConfirm(false));
+
+  useMobileBackNavigation({
+    view,
+    hasRoom: Boolean(room && activeCreds),
+    roomPhase: room?.phase ?? null,
+    onCloseHistory: () => setView(room && activeCreds ? 'room' : 'home'),
+    onLeaveRoom: handleLeaveRoom,
+    onOpenLeaveConfirm: () => setShowLeaveConfirm(true),
+    onShowExitPrompt: (msg) => showToast(msg, 2500),
+  });
 
   const handleOpenHistory = () => {
     setView('history');
@@ -693,7 +723,11 @@ export default function App() {
             onDismissSession={handleDismissSession}
             loadingAction={loadingAction}
             errorMessage={errorMessage}
-            onClearError={() => setErrorMessage(null)}
+            errorNeedsRefresh={errorNeedsRefresh}
+            onClearError={() => {
+              setErrorMessage(null);
+              setErrorNeedsRefresh(false);
+            }}
           />
         )}
 
@@ -754,6 +788,45 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Leave Active Round Confirmation Modal (triggered by mobile Back during play/review) */}
+      {showLeaveConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D36]/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-confirm-title"
+          onClick={() => setShowLeaveConfirm(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-6 border-2 border-[#0F1D36] shadow-xl text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="leave-confirm-title" className="font-display text-lg font-extrabold text-[#0F1D36]">
+              هل تريد مغادرة الجولة والعودة للرئيسية؟
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+              الجولة لا تزال جارية، ومغادرة الغرفة ستخرجك منها الآن.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="min-h-[44px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F1D36] font-bold text-sm transition-colors"
+              >
+                البقاء في الجولة
+              </button>
+              <button
+                type="button"
+                onClick={handleLeaveRoom}
+                className="min-h-[44px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm btn-tactile"
+              >
+                مغادرة للرئيسية
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
     </div>
