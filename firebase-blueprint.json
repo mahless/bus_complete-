@@ -241,6 +241,61 @@
         }
       },
       "required": ["uid", "roomCode", "displayName", "totalScore", "joinedAt"]
+    },
+    "LiveRoom": {
+      "title": "LiveRoom",
+      "description": "Real-time multiplayer game room synchronized directly via Firestore transactions and snapshots for standalone PWA and static deployments.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Unique uppercase invite code matching the document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the current room host."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Authenticated player UIDs currently in the room (1 to 16)."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["lobby", "playing", "reviewing", "results", "finished"],
+          "description": "Current phase of the live game room."
+        },
+        "stateJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200000,
+          "description": "Serialized room state (players, settings, round, votes, scores)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last room state update."
+        }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "memberUids",
+        "phase",
+        "stateJson",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -259,6 +314,10 @@
     "/rooms/{roomCode}/players/{playerId}": {
       "schema": { "$ref": "#/entities/CloudRoomPlayer" },
       "description": "Room participants subcollection gated by parent room existence and host ownership."
+    },
+    "/liveRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/LiveRoom" },
+      "description": "Direct real-time multiplayer rooms accessible by invite code with membership-enforced gameplay mutations."
     }
   }
 }

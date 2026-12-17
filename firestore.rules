@@ -228,6 +228,42 @@ service cloud.firestore {
         && data.joinedAt is timestamp;
     }
 
+    function isValidLiveRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'code',
+          'hostUid',
+          'memberUids',
+          'phase',
+          'stateJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'hostUid',
+          'memberUids',
+          'phase',
+          'stateJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidRoomCode(data.code)
+        && data.code == roomCode
+        && data.hostUid is string
+        && isValidId(data.hostUid)
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 16
+        && data.hostUid in data.memberUids
+        && data.phase is string
+        && data.phase in ['lobby', 'playing', 'reviewing', 'results', 'finished']
+        && data.stateJson is string
+        && data.stateJson.size() >= 2
+        && data.stateJson.size() <= 200000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== Collection Rules ====================
 
     match /users/{userId} {
@@ -370,6 +406,68 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/rooms/$(roomCode))
           && get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid;
       }
+    }
+
+    match /liveRooms/{roomCode} {
+      // Any signed-in player with the exact secret invite code can read/join the room;
+      // list is restricted strictly to rooms the player is already a member of.
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidLiveRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().phase == 'lobby'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidLiveRoom(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Existing room member gameplay action or leaving the room
+          (
+            request.auth.uid in existing().memberUids
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['phase', 'stateJson', 'updatedAt'])
+                && incoming().hostUid == existing().hostUid
+                && incoming().memberUids == existing().memberUids
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'hostUid', 'phase', 'stateJson', 'updatedAt'])
+                && !(request.auth.uid in incoming().memberUids)
+                && incoming().memberUids.size() == existing().memberUids.size() - 1
+                && existing().memberUids.hasAll(incoming().memberUids)
+              )
+            )
+          )
+          ||
+          // Action 2: New player joining by invite code only when no round is actively running
+          (
+            !(request.auth.uid in existing().memberUids)
+            && existing().phase in ['lobby', 'results', 'finished']
+            && existing().memberUids.size() < 16
+            && incoming().hostUid == existing().hostUid
+            && incoming().phase == existing().phase
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'stateJson', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid
+        && existing().memberUids.size() <= 1;
     }
   }
 }

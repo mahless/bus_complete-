@@ -41,6 +41,7 @@ export function loadActiveSession(): SessionCredentials | null {
         roomCode: parsed.roomCode,
         playerId: parsed.playerId,
         sessionToken: parsed.sessionToken,
+        transport: parsed.transport === 'firestore' ? 'firestore' : 'ws',
       };
     }
     return null;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, KeyRound, PlusCircle, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
 import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
 
@@ -17,6 +17,8 @@ interface HomeScreenProps {
   loadingAction: 'create' | 'join' | 'resume' | null;
   errorMessage: string | null;
   errorNeedsRefresh?: boolean;
+  errorNeedsSignIn?: boolean;
+  onSignInAndContinue?: () => void;
   onClearError: () => void;
 }
 
@@ -32,6 +34,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   loadingAction,
   errorMessage,
   errorNeedsRefresh = false,
+  errorNeedsSignIn = false,
+  onSignInAndContinue,
   onClearError,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
@@ -244,18 +248,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {errorMessage && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-800 flex flex-wrap items-center justify-between gap-2.5"
+                  className={`rounded-xl px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-2.5 border ${
+                    errorNeedsSignIn
+                      ? 'bg-blue-50 border-blue-300 text-[#0F1D36]'
+                      : 'bg-red-50 border-red-300 text-red-800'
+                  }`}
                 >
                   <span>{errorMessage}</span>
-                  {errorNeedsRefresh && (
+                  {errorNeedsSignIn && onSignInAndContinue ? (
                     <button
                       type="button"
-                      onClick={() => window.location.reload()}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                      onClick={onSignInAndContinue}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0F1D36] hover:bg-[#1E293B] text-white text-xs font-bold whitespace-nowrap shrink-0"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>تحديث التطبيق</span>
+                      <LogIn className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                      <span>تسجيل الدخول والمتابعة</span>
                     </button>
+                  ) : (
+                    errorNeedsRefresh && (
+                      <button
+                        type="button"
+                        onClick={() => window.location.reload()}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>تحديث التطبيق</span>
+                      </button>
+                    )
                   )}
                 </div>
               )}

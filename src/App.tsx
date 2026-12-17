@@ -33,6 +33,7 @@ import {
   type CloudUserProfile,
 } from './services/cloudSync.ts';
 import { auth, signInWithGoogle, signOutFromGoogle } from './services/firebase.ts';
+import { FirestoreRoomClient } from './services/firestoreRoomClient.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
 import {
   clearActiveSession,
@@ -59,6 +60,7 @@ export default function App() {
   const [loadingAction, setLoadingAction] = useState<'create' | 'join' | 'resume' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorNeedsRefresh, setErrorNeedsRefresh] = useState(false);
+  const [errorNeedsSignIn, setErrorNeedsSignIn] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<MatchHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -122,72 +124,94 @@ export default function App() {
     }
   }, []);
 
-  // Realtime WebSocket Client
-  const realtimeRef = useRef<RealtimeClient | null>(null);
-  if (!realtimeRef.current) {
-    realtimeRef.current = new RealtimeClient({
-      onRoomState: (nextRoom, offset) => {
-        setRoom(nextRoom);
-        setServerOffsetMs(offset);
-        setView('room');
+  const transportRef = useRef<'ws' | 'firestore'>('ws');
+  const pendingCloudActionRef = useRef<
+    { type: 'create'; totalRounds: number } | { type: 'join'; code: string } | null
+  >(null);
 
-        // Sound effects on key phase transitions
-        const prev = prevPhaseRef.current;
-        if (prev && prev !== nextRoom.phase) {
-          if (nextRoom.phase === 'playing') {
-            soundFx.playRoundStart();
-          } else if (nextRoom.phase === 'finished') {
-            soundFx.playVictory();
-          }
-          if (nextRoom.phase === 'results' || nextRoom.phase === 'finished') {
-            if (nextRoom.currentRound) {
-              clearRoundDrafts(nextRoom.code, nextRoom.currentRound.roundNumber);
-            }
+  const sharedRoomCallbacks = {
+    onRoomState: (nextRoom: PublicRoomState, offset: number) => {
+      setRoom(nextRoom);
+      setServerOffsetMs(offset);
+      setView('room');
+
+      // Sound effects on key phase transitions
+      const prev = prevPhaseRef.current;
+      if (prev && prev !== nextRoom.phase) {
+        if (nextRoom.phase === 'playing') {
+          soundFx.playRoundStart();
+        } else if (nextRoom.phase === 'finished') {
+          soundFx.playVictory();
+        }
+        if (nextRoom.phase === 'results' || nextRoom.phase === 'finished') {
+          if (nextRoom.currentRound) {
+            clearRoundDrafts(nextRoom.code, nextRoom.currentRound.roundNumber);
           }
         }
-        prevPhaseRef.current = nextRoom.phase;
-      },
-      onRoundLocked: (info) => {
-        soundFx.playAutobusBuzzer();
-        if (info.reason === 'autobus_complete' && info.endedByName) {
-          showToast(`أوقف «${info.endedByName}» الجولة بضغط أوتوبيس كومبليت!`);
-        } else {
-          showToast('انتهى الوقت! تم قفل الإجابات والانتقال للمراجعة.');
-        }
-      },
-      onRoomLeft: () => {
+      }
+      prevPhaseRef.current = nextRoom.phase;
+    },
+    onRoundLocked: (info: {
+      roundNumber?: number;
+      reason: 'autobus_complete' | 'timeout';
+      endedByPlayerId: string | null;
+      endedByName: string | null;
+    }) => {
+      soundFx.playAutobusBuzzer();
+      if (info.reason === 'autobus_complete' && info.endedByName) {
+        showToast(`أوقف «${info.endedByName}» الجولة بضغط أوتوبيس كومبليت!`);
+      } else {
+        showToast('انتهى الوقت! تم قفل الإجابات والانتقال للمراجعة.');
+      }
+    },
+    onRoomLeft: () => {
+      realtimeRef.current?.disconnect();
+      firestoreRoomRef.current?.disconnect();
+      clearActiveSession();
+      setSavedSession(null);
+      setActiveCreds(null);
+      setRoom(null);
+      prevPhaseRef.current = null;
+      setView('home');
+    },
+    onError: (code: string, message: string) => {
+      if (code === 'ROOM_NOT_FOUND' || code === 'UNAUTHORIZED') {
         realtimeRef.current?.disconnect();
+        firestoreRoomRef.current?.disconnect();
         clearActiveSession();
         setSavedSession(null);
         setActiveCreds(null);
         setRoom(null);
-        prevPhaseRef.current = null;
         setView('home');
-      },
-      onError: (code, message) => {
-        if (code === 'ROOM_NOT_FOUND' || code === 'UNAUTHORIZED') {
-          realtimeRef.current?.disconnect();
-          clearActiveSession();
-          setSavedSession(null);
-          setActiveCreds(null);
-          setRoom(null);
-          setView('home');
-          setErrorMessage(message);
-        } else {
-          showToast(message);
-        }
-      },
-      onConnectionChange: (state) => {
-        setWsState(state);
-      },
-    });
+        setErrorMessage(message);
+      } else {
+        showToast(message);
+      }
+    },
+    onConnectionChange: (state: ConnectionState) => {
+      setWsState(state);
+    },
+  };
+
+  // Realtime WebSocket Client & Direct Firestore Multiplayer Client
+  const realtimeRef = useRef<RealtimeClient | null>(null);
+  if (!realtimeRef.current) {
+    realtimeRef.current = new RealtimeClient(sharedRoomCallbacks);
   }
+  const firestoreRoomRef = useRef<FirestoreRoomClient | null>(null);
+  if (!firestoreRoomRef.current) {
+    firestoreRoomRef.current = new FirestoreRoomClient(sharedRoomCallbacks);
+  }
+
+  const getActiveClient = () =>
+    transportRef.current === 'firestore' ? firestoreRoomRef.current : realtimeRef.current;
 
   // Wake up backend server on boot (helpful for installed PWAs & cold starts) and cleanup on unmount
   useEffect(() => {
     warmUpServer();
     return () => {
       realtimeRef.current?.disconnect();
+      firestoreRoomRef.current?.disconnect();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
     };
@@ -297,6 +321,27 @@ export default function App() {
 
     let cancelled = false;
     (async () => {
+      if (existing.transport === 'firestore') {
+        if (!cloudUser) return;
+        const fsRes = await firestoreRoomRef.current?.reconnectRoom({
+          uid: cloudUser.uid,
+          code: existing.roomCode,
+        });
+        if (cancelled) return;
+        if (!fsRes || !fsRes.ok) {
+          clearActiveSession();
+          setSavedSession(null);
+          return;
+        }
+        transportRef.current = 'firestore';
+        setActiveCreds(existing);
+        setRoom(fsRes.room);
+        prevPhaseRef.current = fsRes.room.phase;
+        setView('room');
+        firestoreRoomRef.current?.connect(existing.roomCode, cloudUser.uid);
+        return;
+      }
+
       const result = await apiJson<{ room: PublicRoomState }>(
         `/api/rooms/${encodeURIComponent(existing.roomCode)}/reconnect`,
         {
@@ -316,6 +361,7 @@ export default function App() {
         }
         return;
       }
+      transportRef.current = 'ws';
       setActiveCreds(existing);
       setRoom(result.data.room);
       prevPhaseRef.current = result.data.room.phase;
@@ -326,7 +372,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [initialRoomCode]);
+  }, [initialRoomCode, cloudUser]);
 
   // Mirror current UI state on document.body.dataset.state & scroll to top on view/phase change
   useEffect(() => {
@@ -396,30 +442,161 @@ export default function App() {
     }
   };
 
+  const isBackendUnavailable = (res: { ok: false; status: number; error: string; needsRefresh?: boolean }) =>
+    Boolean(
+      res.needsRefresh ||
+        res.status === 0 ||
+        res.status === 404 ||
+        res.status === 405 ||
+        res.status >= 500 ||
+        res.error === 'حدث خطأ من الخادم، حاول مجددًا.',
+    );
+
+  const createRoomViaFirestore = async (user: User, trimmedName: string, totalRounds: number) => {
+    if (!firestoreRoomRef.current) return;
+    const fsRes = await firestoreRoomRef.current.createRoom({
+      uid: user.uid,
+      playerName: trimmedName,
+      avatarId: profile.avatarId,
+      totalRounds,
+    });
+    if (!fsRes.ok) {
+      setErrorMessage(fsRes.error);
+      return;
+    }
+    const creds: SessionCredentials = {
+      roomCode: fsRes.room.code,
+      playerId: user.uid,
+      sessionToken: user.uid,
+      transport: 'firestore',
+    };
+    transportRef.current = 'firestore';
+    saveActiveSession(creds);
+    setSavedSession(creds);
+    setActiveCreds(creds);
+    setRoom(fsRes.room);
+    prevPhaseRef.current = fsRes.room.phase;
+    setView('room');
+    firestoreRoomRef.current.connect(fsRes.room.code, user.uid);
+  };
+
+  const joinRoomViaFirestore = async (user: User, trimmedName: string, cleanCode: string) => {
+    if (!firestoreRoomRef.current) return;
+    const fsRes = await firestoreRoomRef.current.joinRoom({
+      uid: user.uid,
+      code: cleanCode,
+      playerName: trimmedName,
+      avatarId: profile.avatarId,
+    });
+    if (!fsRes.ok) {
+      setErrorMessage(fsRes.error);
+      return;
+    }
+    const creds: SessionCredentials = {
+      roomCode: fsRes.room.code,
+      playerId: user.uid,
+      sessionToken: user.uid,
+      transport: 'firestore',
+    };
+    transportRef.current = 'firestore';
+    saveActiveSession(creds);
+    setSavedSession(creds);
+    setActiveCreds(creds);
+    setRoom(fsRes.room);
+    prevPhaseRef.current = fsRes.room.phase;
+    setView('room');
+    firestoreRoomRef.current.connect(fsRes.room.code, user.uid);
+    if (window.location.search) {
+      window.history.replaceState(getGuardState(), '', '/');
+    }
+  };
+
+  const handleSignInAndContinue = async () => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      const cred = await signInWithGoogle();
+      const user = cred.user;
+      cloudUserRef.current = user;
+      setCloudUser(user);
+      setErrorMessage(null);
+      setErrorNeedsSignIn(false);
+      setErrorNeedsRefresh(false);
+
+      const pending = pendingCloudActionRef.current;
+      pendingCloudActionRef.current = null;
+      const trimmedName = (profileRef.current.name.trim() || user.displayName || 'لاعب').slice(0, 24);
+
+      if (pending?.type === 'create') {
+        setLoadingAction('create');
+        try {
+          await createRoomViaFirestore(user, trimmedName, pending.totalRounds);
+        } finally {
+          setLoadingAction(null);
+        }
+      } else if (pending?.type === 'join') {
+        setLoadingAction('join');
+        try {
+          await joinRoomViaFirestore(user, trimmedName, pending.code);
+        } finally {
+          setLoadingAction(null);
+        }
+      } else {
+        showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
+      }
+    } catch (error: unknown) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        showToast('تعذر تسجيل الدخول عبر Google، حاول مجددًا.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleCreateRoom = async (totalRounds: number) => {
     const trimmedName = profile.name.trim();
     if (!trimmedName) {
       setErrorMessage('يرجى إدخال اسمك أولًا.');
       setErrorNeedsRefresh(false);
+      setErrorNeedsSignIn(false);
       return;
     }
     setLoadingAction('create');
     setErrorMessage(null);
     setErrorNeedsRefresh(false);
+    setErrorNeedsSignIn(false);
     try {
       const result = await apiJson<{
         room: PublicRoomState;
         playerId: string;
         sessionToken: string;
-      }>('/api/rooms', {
-        method: 'POST',
-        body: JSON.stringify({
-          playerName: trimmedName,
-          avatarId: profile.avatarId,
-          totalRounds,
-        }),
-      });
+      }>(
+        '/api/rooms',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            playerName: trimmedName,
+            avatarId: profile.avatarId,
+            totalRounds,
+          }),
+        },
+        1,
+      );
       if (!result.ok) {
+        if (isBackendUnavailable(result)) {
+          if (cloudUserRef.current) {
+            await createRoomViaFirestore(cloudUserRef.current, trimmedName, totalRounds);
+            return;
+          }
+          pendingCloudActionRef.current = { type: 'create', totalRounds };
+          setErrorMessage('سجّل الدخول بحساب Google لإنشاء الغرفة واللعب المباشر عبر السحابة.');
+          setErrorNeedsSignIn(true);
+          return;
+        }
         setErrorMessage(result.error);
         setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
@@ -429,7 +606,9 @@ export default function App() {
         roomCode: data.room.code,
         playerId: data.playerId,
         sessionToken: data.sessionToken,
+        transport: 'ws',
       };
+      transportRef.current = 'ws';
       saveActiveSession(creds);
       setSavedSession(creds);
       setActiveCreds(creds);
@@ -444,6 +623,8 @@ export default function App() {
           // Logged via handleFirestoreError
         });
       }
+    } catch {
+      setErrorMessage('تعذر إنشاء الغرفة، حاول مجددًا.');
     } finally {
       setLoadingAction(null);
     }
@@ -455,29 +636,49 @@ export default function App() {
     if (!trimmedName) {
       setErrorMessage('يرجى إدخال اسمك أولًا.');
       setErrorNeedsRefresh(false);
+      setErrorNeedsSignIn(false);
       return;
     }
     if (!cleanCode) {
       setErrorMessage('أدخل رمز الغرفة للانضمام.');
       setErrorNeedsRefresh(false);
+      setErrorNeedsSignIn(false);
       return;
     }
     setLoadingAction('join');
     setErrorMessage(null);
     setErrorNeedsRefresh(false);
+    setErrorNeedsSignIn(false);
     try {
       const result = await apiJson<{
         room: PublicRoomState;
         playerId: string;
         sessionToken: string;
-      }>(`/api/rooms/${encodeURIComponent(cleanCode)}/join`, {
-        method: 'POST',
-        body: JSON.stringify({
-          playerName: trimmedName,
-          avatarId: profile.avatarId,
-        }),
-      });
+      }>(
+        `/api/rooms/${encodeURIComponent(cleanCode)}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            playerName: trimmedName,
+            avatarId: profile.avatarId,
+          }),
+        },
+        1,
+      );
       if (!result.ok) {
+        // Also check Firestore live rooms if backend is unavailable OR room wasn't found on Express
+        if (isBackendUnavailable(result)) {
+          if (cloudUserRef.current) {
+            await joinRoomViaFirestore(cloudUserRef.current, trimmedName, cleanCode);
+            return;
+          }
+          if (result.status !== 404 || result.needsRefresh || result.error === 'حدث خطأ من الخادم، حاول مجددًا.') {
+            pendingCloudActionRef.current = { type: 'join', code: cleanCode };
+            setErrorMessage('سجّل الدخول بحساب Google للانضمام إلى الغرفة عبر السحابة.');
+            setErrorNeedsSignIn(true);
+            return;
+          }
+        }
         setErrorMessage(result.error);
         setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
@@ -487,7 +688,9 @@ export default function App() {
         roomCode: data.room.code,
         playerId: data.playerId,
         sessionToken: data.sessionToken,
+        transport: 'ws',
       };
+      transportRef.current = 'ws';
       saveActiveSession(creds);
       setSavedSession(creds);
       setActiveCreds(creds);
@@ -499,6 +702,8 @@ export default function App() {
       if (window.location.search) {
         window.history.replaceState(getGuardState(), '', '/');
       }
+    } catch {
+      setErrorMessage('تعذر الانضمام إلى الغرفة، حاول مجددًا.');
     } finally {
       setLoadingAction(null);
     }
@@ -509,7 +714,33 @@ export default function App() {
     setLoadingAction('resume');
     setErrorMessage(null);
     setErrorNeedsRefresh(false);
+    setErrorNeedsSignIn(false);
     try {
+      if (savedSession.transport === 'firestore') {
+        if (!cloudUserRef.current) {
+          setErrorMessage('سجّل الدخول بحساب Google لاستعادة غرفتك.');
+          setErrorNeedsSignIn(true);
+          return;
+        }
+        const fsRes = await firestoreRoomRef.current?.reconnectRoom({
+          uid: cloudUserRef.current.uid,
+          code: savedSession.roomCode,
+        });
+        if (!fsRes || !fsRes.ok) {
+          clearActiveSession();
+          setSavedSession(null);
+          setErrorMessage(fsRes?.error || 'انتهت هذه الجلسة.');
+          return;
+        }
+        transportRef.current = 'firestore';
+        setActiveCreds(savedSession);
+        setRoom(fsRes.room);
+        prevPhaseRef.current = fsRes.room.phase;
+        setView('room');
+        firestoreRoomRef.current?.connect(savedSession.roomCode, cloudUserRef.current.uid);
+        return;
+      }
+
       const result = await apiJson<{ room: PublicRoomState }>(
         `/api/rooms/${encodeURIComponent(savedSession.roomCode)}/reconnect`,
         {
@@ -519,6 +750,7 @@ export default function App() {
             sessionToken: savedSession.sessionToken,
           }),
         },
+        1,
       );
       if (!result.ok) {
         if (result.status === 401 || result.status === 404) {
@@ -529,6 +761,7 @@ export default function App() {
         setErrorNeedsRefresh(Boolean(result.needsRefresh));
         return;
       }
+      transportRef.current = 'ws';
       setActiveCreds(savedSession);
       setRoom(result.data.room);
       prevPhaseRef.current = result.data.room.phase;
@@ -546,18 +779,20 @@ export default function App() {
 
   const handleLeaveRoom = () => {
     setShowLeaveConfirm(false);
-    realtimeRef.current?.leaveRoom();
+    getActiveClient()?.leaveRoom();
     // Fallback local cleanup if socket is temporarily disconnected
-    setTimeout(() => {
-      if (wsState !== 'connected') {
-        realtimeRef.current?.disconnect();
-        clearActiveSession();
-        setSavedSession(null);
-        setActiveCreds(null);
-        setRoom(null);
-        setView('home');
-      }
-    }, 350);
+    if (transportRef.current === 'ws') {
+      setTimeout(() => {
+        if (wsState !== 'connected') {
+          realtimeRef.current?.disconnect();
+          clearActiveSession();
+          setSavedSession(null);
+          setActiveCreds(null);
+          setRoom(null);
+          setView('home');
+        }
+      }, 350);
+    }
   };
 
   useRegisterBackOverlay(showLeaveConfirm, () => setShowLeaveConfirm(false));
@@ -585,7 +820,7 @@ export default function App() {
   };
 
   const handleUpdateSettings = (payload: { totalRounds?: number; categories?: Category[] }) => {
-    realtimeRef.current?.updateSettings(payload);
+    getActiveClient()?.updateSettings(payload);
   };
 
   return (
@@ -724,9 +959,13 @@ export default function App() {
             loadingAction={loadingAction}
             errorMessage={errorMessage}
             errorNeedsRefresh={errorNeedsRefresh}
+            errorNeedsSignIn={errorNeedsSignIn}
+            onSignInAndContinue={() => void handleSignInAndContinue()}
             onClearError={() => {
               setErrorMessage(null);
               setErrorNeedsRefresh(false);
+              setErrorNeedsSignIn(false);
+              pendingCloudActionRef.current = null;
             }}
           />
         )}
@@ -749,9 +988,9 @@ export default function App() {
               <LobbyScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
-                onToggleReady={() => realtimeRef.current?.toggleReady()}
+                onToggleReady={() => getActiveClient()?.toggleReady()}
                 onUpdateSettings={handleUpdateSettings}
-                onStartRound={() => realtimeRef.current?.startRound()}
+                onStartRound={() => getActiveClient()?.startRound()}
                 onLeaveRoom={handleLeaveRoom}
               />
             )}
@@ -761,8 +1000,8 @@ export default function App() {
                 room={room}
                 currentPlayerId={activeCreds.playerId}
                 serverOffsetMs={serverOffsetMs}
-                onSyncAnswers={(answers) => realtimeRef.current?.syncAnswers(answers)}
-                onTriggerAutobus={(answers) => realtimeRef.current?.triggerAutobusComplete(answers)}
+                onSyncAnswers={(answers) => getActiveClient()?.syncAnswers(answers)}
+                onTriggerAutobus={(answers) => getActiveClient()?.triggerAutobusComplete(answers)}
               />
             )}
 
@@ -770,8 +1009,8 @@ export default function App() {
               <ReviewScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
-                onCastVote={(answerKey, approve) => realtimeRef.current?.castVote(answerKey, approve)}
-                onFinalizeVoting={() => realtimeRef.current?.finalizeVoting()}
+                onCastVote={(answerKey, approve) => getActiveClient()?.castVote(answerKey, approve)}
+                onFinalizeVoting={() => getActiveClient()?.finalizeVoting()}
               />
             )}
 
@@ -779,8 +1018,8 @@ export default function App() {
               <ResultsScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
-                onNextRound={() => realtimeRef.current?.nextRound()}
-                onPlayAgain={() => realtimeRef.current?.playAgain()}
+                onNextRound={() => getActiveClient()?.nextRound()}
+                onPlayAgain={() => getActiveClient()?.playAgain()}
                 onLeaveRoom={handleLeaveRoom}
                 onOpenHistory={handleOpenHistory}
               />

@@ -155,6 +155,7 @@ export interface SessionCredentials {
   roomCode: string;
   playerId: string;
   sessionToken: string;
+  transport?: 'ws' | 'firestore';
 }
 
 export interface PlayerProfile {
