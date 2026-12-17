@@ -53,7 +53,10 @@ export default defineConfig(() => {
           navigateFallback: null,
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/api/') ||
+                url.pathname.startsWith('/__/auth/') ||
+                url.pathname.startsWith('/__/firebase/'),
               handler: 'NetworkOnly',
             },
             {

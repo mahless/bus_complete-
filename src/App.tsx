@@ -32,7 +32,14 @@ import {
   updateCloudUserProfile,
   type CloudUserProfile,
 } from './services/cloudSync.ts';
-import { auth, signInWithGoogle, signOutFromGoogle } from './services/firebase.ts';
+import {
+  auth,
+  completeGoogleRedirectSignIn,
+  formatFirebaseAuthError,
+  isAuthCancellationError,
+  signInWithGoogle,
+  signOutFromGoogle,
+} from './services/firebase.ts';
 import { FirestoreRoomClient } from './services/firestoreRoomClient.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
 import {
@@ -48,6 +55,44 @@ import {
 import { soundFx } from './services/soundFx.ts';
 
 type AppView = 'home' | 'history' | 'room';
+
+type PendingCloudAction =
+  | { type: 'create'; totalRounds: number }
+  | { type: 'join'; code: string };
+
+const PENDING_CLOUD_ACTION_KEY = 'autobus_pending_cloud_action_v1';
+
+function savePendingCloudAction(action: PendingCloudAction): void {
+  try {
+    localStorage.setItem(
+      PENDING_CLOUD_ACTION_KEY,
+      JSON.stringify({ ...action, expiresAt: Date.now() + 5 * 60_000 }),
+    );
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function consumePendingCloudAction(): PendingCloudAction | null {
+  try {
+    const raw = localStorage.getItem(PENDING_CLOUD_ACTION_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(PENDING_CLOUD_ACTION_KEY);
+    const parsed = JSON.parse(raw) as Partial<PendingCloudAction> & { expiresAt?: number };
+    if (typeof parsed.expiresAt === 'number' && parsed.expiresAt < Date.now()) {
+      return null;
+    }
+    if (parsed.type === 'create' && typeof parsed.totalRounds === 'number') {
+      return { type: 'create', totalRounds: parsed.totalRounds };
+    }
+    if (parsed.type === 'join' && typeof parsed.code === 'string' && parsed.code) {
+      return { type: 'join', code: parsed.code };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [view, setView] = useState<AppView>('home');
@@ -223,6 +268,22 @@ export default function App() {
     let unsubProfile: (() => void) | null = null;
     let unsubAuth: (() => void) | null = null;
 
+    // Complete Google Sign-In redirect result when returning to an installed PWA
+    void completeGoogleRedirectSignIn()
+      .then((result) => {
+        if (cancelled) return;
+        if (result?.user) {
+          showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled || isAuthCancellationError(error)) return;
+        const msg = formatFirebaseAuthError(error);
+        setErrorMessage(msg);
+        setErrorNeedsSignIn(false);
+        showToast(msg);
+      });
+
     try {
       unsubAuth = onAuthStateChanged(auth, (user) => {
         cloudUserRef.current = user;
@@ -236,6 +297,34 @@ export default function App() {
         if (!user) {
           setCloudProfile(null);
           return;
+        }
+
+        // If user just returned from a PWA Google Sign-In redirect with a pending room action, resume it automatically
+        const resumedAction = consumePendingCloudAction();
+        if (resumedAction && !cancelled) {
+          const trimmedName = (profileRef.current.name.trim() || user.displayName || 'لاعب').slice(0, 24);
+          setErrorMessage(null);
+          setErrorNeedsSignIn(false);
+          setErrorNeedsRefresh(false);
+          if (resumedAction.type === 'create') {
+            setLoadingAction('create');
+            void createRoomViaFirestore(user, trimmedName, resumedAction.totalRounds)
+              .catch(() => {
+                setErrorMessage('تعذر إنشاء الغرفة السحابية، حاول مجددًا.');
+              })
+              .finally(() => {
+                setLoadingAction(null);
+              });
+          } else if (resumedAction.type === 'join') {
+            setLoadingAction('join');
+            void joinRoomViaFirestore(user, trimmedName, resumedAction.code)
+              .catch(() => {
+                setErrorMessage('تعذر الانضمام إلى الغرفة السحابية، حاول مجددًا.');
+              })
+              .finally(() => {
+                setLoadingAction(null);
+              });
+          }
         }
 
         const fallbackName = profileRef.current.name.trim() || user.displayName || 'لاعب';
@@ -414,15 +503,20 @@ export default function App() {
     if (authBusy) return;
     setAuthBusy(true);
     try {
-      await signInWithGoogle();
-      showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
+      const outcome = await signInWithGoogle();
+      if (!outcome.redirected) {
+        setErrorMessage(null);
+        setErrorNeedsSignIn(false);
+        showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
+      }
     } catch (error: unknown) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code)
-          : '';
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        showToast('تعذر تسجيل الدخول عبر Google، حاول مجددًا.');
+      if (!isAuthCancellationError(error)) {
+        const msg = formatFirebaseAuthError(error);
+        if (view === 'home') {
+          setErrorMessage(msg);
+          setErrorNeedsSignIn(false);
+        }
+        showToast(msg);
       }
     } finally {
       setAuthBusy(false);
@@ -457,7 +551,7 @@ export default function App() {
     const fsRes = await firestoreRoomRef.current.createRoom({
       uid: user.uid,
       playerName: trimmedName,
-      avatarId: profile.avatarId,
+      avatarId: profileRef.current.avatarId,
       totalRounds,
     });
     if (!fsRes.ok) {
@@ -486,7 +580,7 @@ export default function App() {
       uid: user.uid,
       code: cleanCode,
       playerName: trimmedName,
-      avatarId: profile.avatarId,
+      avatarId: profileRef.current.avatarId,
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -514,46 +608,61 @@ export default function App() {
   const handleSignInAndContinue = async () => {
     if (authBusy) return;
     setAuthBusy(true);
+    let user: User | null = null;
     try {
-      const cred = await signInWithGoogle();
-      const user = cred.user;
-      cloudUserRef.current = user;
-      setCloudUser(user);
-      setErrorMessage(null);
-      setErrorNeedsSignIn(false);
-      setErrorNeedsRefresh(false);
-
-      const pending = pendingCloudActionRef.current;
-      pendingCloudActionRef.current = null;
-      const trimmedName = (profileRef.current.name.trim() || user.displayName || 'لاعب').slice(0, 24);
-
-      if (pending?.type === 'create') {
-        setLoadingAction('create');
-        try {
-          await createRoomViaFirestore(user, trimmedName, pending.totalRounds);
-        } finally {
-          setLoadingAction(null);
+      const outcome = await signInWithGoogle(() => {
+        if (pendingCloudActionRef.current) {
+          savePendingCloudAction(pendingCloudActionRef.current);
         }
-      } else if (pending?.type === 'join') {
-        setLoadingAction('join');
-        try {
-          await joinRoomViaFirestore(user, trimmedName, pending.code);
-        } finally {
-          setLoadingAction(null);
-        }
-      } else {
-        showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
+      });
+      if (outcome.redirected) {
+        return;
       }
+      user = outcome.credential.user;
     } catch (error: unknown) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code)
-          : '';
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        showToast('تعذر تسجيل الدخول عبر Google، حاول مجددًا.');
+      if (!isAuthCancellationError(error)) {
+        const msg = formatFirebaseAuthError(error);
+        setErrorMessage(msg);
+        setErrorNeedsSignIn(false);
+        showToast(msg);
       }
+      setAuthBusy(false);
+      return;
     } finally {
       setAuthBusy(false);
+    }
+
+    if (!user) return;
+    cloudUserRef.current = user;
+    setCloudUser(user);
+    setErrorMessage(null);
+    setErrorNeedsSignIn(false);
+    setErrorNeedsRefresh(false);
+
+    const pending = pendingCloudActionRef.current;
+    pendingCloudActionRef.current = null;
+    const trimmedName = (profileRef.current.name.trim() || user.displayName || 'لاعب').slice(0, 24);
+
+    if (pending?.type === 'create') {
+      setLoadingAction('create');
+      try {
+        await createRoomViaFirestore(user, trimmedName, pending.totalRounds);
+      } catch {
+        setErrorMessage('تعذر إنشاء الغرفة السحابية بعد تسجيل الدخول، حاول مجددًا.');
+      } finally {
+        setLoadingAction(null);
+      }
+    } else if (pending?.type === 'join') {
+      setLoadingAction('join');
+      try {
+        await joinRoomViaFirestore(user, trimmedName, pending.code);
+      } catch {
+        setErrorMessage('تعذر الانضمام إلى الغرفة السحابية بعد تسجيل الدخول، حاول مجددًا.');
+      } finally {
+        setLoadingAction(null);
+      }
+    } else {
+      showToast('تم تسجيل الدخول ومزامنة ملفك السحابي!');
     }
   };
 

@@ -1,10 +1,15 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
+  type UserCredential,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -15,8 +20,93 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
+// Ensure auth session persists cleanly across PWA restarts
+void setPersistence(auth, browserLocalPersistence).catch(() => {
+  // Ignore persistence errors in restricted environments
+});
+
+const POPUP_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+  'auth/internal-error',
+  'auth/web-storage-unsupported',
+]);
+
+function isInsideIframe(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function getFirebaseAuthErrorCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return String((error as { code?: unknown }).code ?? '');
+  }
+  return '';
+}
+
+export function isAuthCancellationError(error: unknown): boolean {
+  const code = getFirebaseAuthErrorCode(error);
+  return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
+}
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const code = getFirebaseAuthErrorCode(error);
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return host
+        ? `هذا النطاق (${host}) غير مضاف في النطاقات المصرّح بها في Firebase Auth. أضفه من لوحة Firebase أو افتح التطبيق من الرابط الرسمي.`
+        : 'هذا النطاق غير مصرّح له بتسجيل الدخول عبر Google في إعدادات Firebase.';
+    case 'auth/popup-blocked':
+      return 'تم حظر نافذة تسجيل الدخول من المتصفح. اسمح بالنوافذ المنبثقة أو افتح التطبيق في متصفح Chrome/Safari مباشرة ثم حاول مجددًا.';
+    case 'auth/network-request-failed':
+      return 'تعذر الاتصال بخدمة تسجيل الدخول من Google، تحقق من الإنترنت أو جرّب تعطيل الـ VPN ثم أعد المحاولة.';
+    case 'auth/operation-not-allowed':
+      return 'تسجيل الدخول عبر Google غير مفعّل في مشروع Firebase حاليًا.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'المتصفح الحالي داخل التطبيق لا يدعم نافذة تسجيل الدخول المنبثقة؛ افتح الرابط في Chrome أو Safari ثم سجّل الدخول.';
+    case 'auth/web-storage-unsupported':
+      return 'الكوكيز أو التخزين المحلي معطّل في المتصفح؛ فعّل الكوكيز لإتمام تسجيل الدخول عبر Google.';
+    default:
+      return code
+        ? `تعذر تسجيل الدخول عبر Google (${code})، حاول مجددًا.`
+        : 'تعذر تسجيل الدخول عبر Google، حاول مجددًا.';
+  }
+}
+
+export type GoogleSignInOutcome =
+  | { redirected: false; credential: UserCredential }
+  | { redirected: true };
+
+/**
+ * Prefers `signInWithPopup` (works in AI Studio iframe & desktop/mobile tabs) and
+ * automatically falls back to `signInWithRedirect` when running top-level (e.g. installed PWA)
+ * if the browser blocks or rejects popups.
+ */
+export async function signInWithGoogle(
+  onBeforeRedirect?: () => void,
+): Promise<GoogleSignInOutcome> {
+  try {
+    const credential = await signInWithPopup(auth, googleAuthProvider);
+    return { redirected: false, credential };
+  } catch (error: unknown) {
+    const code = getFirebaseAuthErrorCode(error);
+    if (POPUP_FALLBACK_CODES.has(code) && !isInsideIframe()) {
+      onBeforeRedirect?.();
+      await signInWithRedirect(auth, googleAuthProvider);
+      return { redirected: true };
+    }
+    throw error;
+  }
+}
+
+export const completeGoogleRedirectSignIn = () => getRedirectResult(auth);
 export const signOutFromGoogle = () => signOut(auth);
 
 export enum OperationType {
