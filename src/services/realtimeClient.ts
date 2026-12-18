@@ -43,6 +43,8 @@ export class RealtimeClient {
   private latestDrafts: Record<string, string> = {};
   private latestDraftRound = -1;
   private pendingAnswerSync: Record<string, string> | null = null;
+  private pendingVotes: Record<string, boolean> = {};
+  private pendingFinalize = false;
   private lastKnownPhase: PublicRoomState['phase'] | null = null;
   private lastKnownRound = -1;
 
@@ -63,6 +65,8 @@ export class RealtimeClient {
     this.closedManually = true;
     this.creds = null;
     this.pendingAnswerSync = null;
+    this.pendingVotes = {};
+    this.pendingFinalize = false;
     this.latestDrafts = {};
     this.latestDraftRound = -1;
     this.lastKnownPhase = null;
@@ -191,6 +195,19 @@ export class RealtimeClient {
         this.flushLatestDraftsForRound(this.lastKnownRound);
       }
 
+      // Flush any host votes or finalize click queued during a transient WebSocket drop
+      if (Object.keys(this.pendingVotes).length > 0) {
+        const queuedVotes = { ...this.pendingVotes };
+        if (this.send({ type: 'review:cast_bulk_votes', votes: queuedVotes })) {
+          this.pendingVotes = {};
+        }
+      }
+      if (this.pendingFinalize) {
+        if (this.send({ type: 'review:finalize_voting' })) {
+          this.pendingFinalize = false;
+        }
+      }
+
       this.send({ type: 'ping', clientTime: Date.now() });
 
       this.pingTimer = setInterval(() => {
@@ -225,6 +242,12 @@ export class RealtimeClient {
               this.latestDraftRound = roundNum;
               this.latestDrafts = {};
               this.pendingAnswerSync = null;
+              this.pendingVotes = {};
+              this.pendingFinalize = false;
+            }
+            if (msg.room.phase !== 'reviewing') {
+              this.pendingVotes = {};
+              this.pendingFinalize = false;
             }
 
             // If round just transitioned to reviewing, flush any final typed answers within the server's grace window
@@ -339,16 +362,36 @@ export class RealtimeClient {
   }
 
   public castVote(answerKey: string, approve: boolean): void {
-    this.send({ type: 'review:cast_vote', answerKey, approve });
+    if (!this.send({ type: 'review:cast_vote', answerKey, approve })) {
+      this.pendingVotes[answerKey] = approve;
+    }
   }
 
   public castBulkVotes(votes: Record<string, boolean>): void {
     if (Object.keys(votes).length === 0) return;
-    this.send({ type: 'review:cast_bulk_votes', votes });
+    if (!this.send({ type: 'review:cast_bulk_votes', votes })) {
+      Object.assign(this.pendingVotes, votes);
+    }
   }
 
-  public finalizeVoting(): void {
-    this.send({ type: 'review:finalize_voting' });
+  public async finalizeVoting(): Promise<boolean> {
+    if (Object.keys(this.pendingVotes).length > 0) {
+      const queuedVotes = { ...this.pendingVotes };
+      if (this.send({ type: 'review:cast_bulk_votes', votes: queuedVotes })) {
+        this.pendingVotes = {};
+      }
+    }
+    const sent = this.send({ type: 'review:finalize_voting' });
+    if (!sent) {
+      this.pendingFinalize = true;
+      this.listeners.onError(
+        'NETWORK_RETRY',
+        'جارٍ إعادة الاتصال بالخادم — سيتم اعتماد النتائج تلقائيًا فور عودة الاتصال.',
+      );
+      return false;
+    }
+    this.pendingFinalize = false;
+    return true;
   }
 
   public claimHost(): void {

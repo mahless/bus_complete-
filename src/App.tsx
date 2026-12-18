@@ -1401,7 +1401,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-bold shadow-xl border border-amber-400/50"
+          className="pointer-events-none fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-bold shadow-xl border border-amber-400/50"
         >
           {toastMessage}
         </div>
@@ -1495,7 +1495,11 @@ export default function App() {
                 onCastVote={(answerKey, approve) => getActiveClient()?.castVote(answerKey, approve)}
                 onCastBulkVotes={(votes) => getActiveClient()?.castBulkVotes(votes)}
                 onClaimHost={() => void getActiveClient()?.claimHost()}
-                onFinalizeVoting={() => getActiveClient()?.finalizeVoting()}
+                onFinalizeVoting={async () => {
+                  const client = getActiveClient();
+                  if (!client) return false;
+                  return client.finalizeVoting();
+                }}
               />
             )}
 

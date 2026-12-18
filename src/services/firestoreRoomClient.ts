@@ -250,6 +250,10 @@ export class FirestoreRoomClient {
   private roundTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private hostHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private networkCleanup: (() => void) | null = null;
+  private mutationQueue: Promise<unknown> = Promise.resolve();
+  private pendingVotes: Record<string, boolean> = {};
+  private pendingVotesRound = -1;
+  private voteFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(callbacks: FirestoreRoomCallbacks) {
     this.callbacks = callbacks;
@@ -467,6 +471,9 @@ export class FirestoreRoomClient {
         if (latest && latest.phase === 'reviewing' && latest.currentRound) {
           this.flushAttemptsByRound.delete(latest.currentRound.roundNumber);
           this.ensureAnswersFlushedForReview(latest, uid);
+          if (Object.keys(this.pendingVotes).length > 0) {
+            void this.flushPendingVotes();
+          }
         }
       };
       window.addEventListener('online', handleRecovery);
@@ -570,6 +577,7 @@ export class FirestoreRoomClient {
     this.networkCleanup = null;
     this.clearLocalRoundTimeout();
     this.clearHostHeartbeat();
+    this.clearPendingVotes();
     this.activeRoomCode = null;
     this.activeUid = null;
     this.bufferedDrafts = {};
@@ -579,6 +587,24 @@ export class FirestoreRoomClient {
     this.lastRoomState = null;
     this.callbacks.onAnswerSyncState?.(false);
     this.callbacks.onConnectionChange('disconnected');
+  }
+
+  private clearPendingVotes(): void {
+    if (this.voteFlushTimer) {
+      clearTimeout(this.voteFlushTimer);
+      this.voteFlushTimer = null;
+    }
+    this.pendingVotes = {};
+    this.pendingVotesRound = -1;
+  }
+
+  private enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.mutationQueue.then(task, task);
+    this.mutationQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private clearHostHeartbeat(): void {
@@ -597,6 +623,7 @@ export class FirestoreRoomClient {
       }
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (Object.keys(this.pendingVotes).length > 0) return;
       const latest = this.lastRoomState;
       if (
         !latest ||
@@ -699,9 +726,18 @@ export class FirestoreRoomClient {
     void this.flushFinalAnswersOnLock(round.roundNumber, effectiveDrafts);
   }
 
-  private async mutateRoom(
+  private mutateRoom(
     updater: (state: StoredRoomState, uid: string) => void | string | 'NOOP',
-    maxRetries = 5,
+    maxRetries = 6,
+    options?: { notifyOnFailure?: string },
+  ): Promise<boolean> {
+    return this.enqueueMutation(() => this.runMutateRoom(updater, maxRetries, options));
+  }
+
+  private async runMutateRoom(
+    updater: (state: StoredRoomState, uid: string) => void | string | 'NOOP',
+    maxRetries = 6,
+    options?: { notifyOnFailure?: string },
   ): Promise<boolean> {
     if (!this.activeRoomCode || !this.activeUid) return false;
     const code = this.activeRoomCode;
@@ -752,8 +788,14 @@ export class FirestoreRoomClient {
           continue;
         }
         console.error('Firestore room mutation failed:', error);
+        if (options?.notifyOnFailure) {
+          this.callbacks.onError('NETWORK_RETRY', options.notifyOnFailure);
+        }
         return false;
       }
+    }
+    if (options?.notifyOnFailure) {
+      this.callbacks.onError('NETWORK_RETRY', options.notifyOnFailure);
     }
     return false;
   }
@@ -945,60 +987,94 @@ export class FirestoreRoomClient {
   }
 
   public castVote(answerKey: string, approve: boolean): void {
-    void this.mutateRoom((state, uid) => {
-      const round = state.currentRound;
-      if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') {
-        return 'تم إغلاق مراجعة الإجابات لهذه الجولة.';
-      }
-
-      const validation = validateVoteAttempt({
-        round,
-        voterId: uid,
-        answerKey,
-        hostId: state.hostId,
-      });
-
-      if (!validation.allowed) {
-        return validation.reason ?? 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.';
-      }
-
-      if (!round.votes[answerKey]) {
-        round.votes[answerKey] = {};
-      }
-      round.votes[answerKey][uid] = approve;
-    });
+    this.queueVotes({ [answerKey]: approve });
   }
 
   public castBulkVotes(votes: Record<string, boolean>): void {
-    const entries = Object.entries(votes);
-    if (entries.length === 0) return;
-    void this.mutateRoom((state, uid) => {
-      const round = state.currentRound;
-      if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') {
-        return 'تم إغلاق مراجعة الإجابات لهذه الجولة.';
+    if (Object.keys(votes).length === 0) return;
+    this.queueVotes(votes);
+  }
+
+  private queueVotes(votes: Record<string, boolean>): void {
+    const currentRoundNum = this.lastRoomState?.currentRound?.roundNumber ?? -1;
+    if (currentRoundNum > 0 && this.pendingVotesRound !== currentRoundNum) {
+      this.pendingVotes = {};
+      this.pendingVotesRound = currentRoundNum;
+    }
+    Object.assign(this.pendingVotes, votes);
+
+    if (this.voteFlushTimer) {
+      clearTimeout(this.voteFlushTimer);
+    }
+    // Coalesce rapid host taps within 180ms into ONE single atomic Firestore transaction (prevents write contention!)
+    this.voteFlushTimer = setTimeout(() => {
+      this.voteFlushTimer = null;
+      void this.flushPendingVotes();
+    }, 180);
+  }
+
+  private async flushPendingVotes(): Promise<boolean> {
+    if (this.voteFlushTimer) {
+      clearTimeout(this.voteFlushTimer);
+      this.voteFlushTimer = null;
+    }
+    const batch = { ...this.pendingVotes };
+    const entries = Object.entries(batch);
+    if (entries.length === 0) return true;
+    const batchRound = this.pendingVotesRound;
+    // Clear only keys that match the snapshot we are about to send (new taps during flight remain queued)
+    for (const [k, v] of entries) {
+      if (this.pendingVotes[k] === v) {
+        delete this.pendingVotes[k];
       }
-      if (state.hostId !== uid) {
-        return 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.';
-      }
-      let changed = false;
-      for (const [answerKey, approve] of entries) {
-        const validation = validateVoteAttempt({
-          round,
-          voterId: uid,
-          answerKey,
-          hostId: state.hostId,
-        });
-        if (!validation.allowed) continue;
-        if (!round.votes[answerKey]) {
-          round.votes[answerKey] = {};
+    }
+
+    const ok = await this.mutateRoom(
+      (state, uid) => {
+        const round = state.currentRound;
+        if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') {
+          return 'NOOP';
         }
-        if (round.votes[answerKey][uid] !== approve) {
-          round.votes[answerKey][uid] = approve;
-          changed = true;
+        if (batchRound > 0 && round.roundNumber !== batchRound) {
+          return 'NOOP';
+        }
+        if (state.hostId !== uid) {
+          return 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.';
+        }
+        let changed = false;
+        for (const [answerKey, approve] of entries) {
+          const validation = validateVoteAttempt({
+            round,
+            voterId: uid,
+            answerKey,
+            hostId: state.hostId,
+          });
+          if (!validation.allowed) continue;
+          if (!round.votes[answerKey]) {
+            round.votes[answerKey] = {};
+          }
+          if (round.votes[answerKey][uid] !== approve) {
+            round.votes[answerKey][uid] = approve;
+            changed = true;
+          }
+        }
+        return changed ? undefined : 'NOOP';
+      },
+      7,
+      {
+        notifyOnFailure: 'تعذر حفظ قرار المراجعة بسبب ضعف الشبكة — سيتم إعادة المحاولة تلقائيًا أو اضغط مجددًا.',
+      },
+    );
+
+    if (!ok) {
+      // Restore un-committed votes unless superseded by newer taps
+      for (const [k, v] of entries) {
+        if (!(k in this.pendingVotes)) {
+          this.pendingVotes[k] = v;
         }
       }
-      return changed ? undefined : 'NOOP';
-    });
+    }
+    return ok;
   }
 
   public async claimHost(): Promise<boolean> {
@@ -1067,12 +1143,52 @@ export class FirestoreRoomClient {
     }
   }
 
-  public finalizeVoting(): void {
-    void this.mutateRoom((state, uid) => {
-      if (state.hostId !== uid) return 'المضيف فقط يمكنه اعتماد الإجابات واحتساب النقاط.';
-      if (state.phase !== 'reviewing' || state.currentRound?.status !== 'reviewing') return 'NOOP';
-      finalizeRoundScoreInPlace(state);
-    });
+  public async finalizeVoting(): Promise<boolean> {
+    if (this.voteFlushTimer) {
+      clearTimeout(this.voteFlushTimer);
+      this.voteFlushTimer = null;
+    }
+    // Atomically apply any queued/unflushed votes AND score the round in ONE single Firestore transaction!
+    const queuedVotes = { ...this.pendingVotes };
+    const queuedEntries = Object.entries(queuedVotes);
+    this.pendingVotes = {};
+
+    const ok = await this.mutateRoom(
+      (state, uid) => {
+        if (state.hostId !== uid) return 'المضيف فقط يمكنه اعتماد الإجابات واحتساب النقاط.';
+        const round = state.currentRound;
+        if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') return 'NOOP';
+
+        for (const [answerKey, approve] of queuedEntries) {
+          const validation = validateVoteAttempt({
+            round,
+            voterId: uid,
+            answerKey,
+            hostId: state.hostId,
+          });
+          if (!validation.allowed) continue;
+          if (!round.votes[answerKey]) {
+            round.votes[answerKey] = {};
+          }
+          round.votes[answerKey][uid] = approve;
+        }
+
+        finalizeRoundScoreInPlace(state);
+      },
+      7,
+      {
+        notifyOnFailure: 'تعذر اعتماد النتائج بسبب انقطاع مؤقت في الشبكة — اضغط الزر مجددًا.',
+      },
+    );
+
+    if (!ok && queuedEntries.length > 0) {
+      for (const [k, v] of queuedEntries) {
+        if (!(k in this.pendingVotes)) {
+          this.pendingVotes[k] = v;
+        }
+      }
+    }
+    return ok;
   }
 
   public playAgain(): void {
