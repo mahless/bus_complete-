@@ -122,7 +122,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
 
     return (
       <div
-        className={`ticket-surface rounded-2xl p-4 ${
+        className={`ticket-surface rounded-2xl p-2.5 sm:p-4 min-w-0 ${
           matchesLetter
             ? 'border-emerald-500/60 bg-emerald-50/20'
             : mismatchLetter
@@ -130,26 +130,34 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
               : ''
         }`}
       >
-        <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2 min-w-0">
           <label
             htmlFor={`answer-input-${cat.id}`}
-            className="font-display text-base font-extrabold text-[#0F1D36] flex items-center gap-2"
+            className="font-display text-sm sm:text-base font-extrabold text-[#0F1D36] flex items-center gap-1.5 sm:gap-2 min-w-0"
           >
-            <span className="font-mono-num text-xs font-bold text-slate-400">
+            <span className="font-mono-num text-[11px] sm:text-xs font-bold text-slate-400 shrink-0">
               {String(index + 1).padStart(2, '0')}
             </span>
-            <span>{cat.label}</span>
+            <span className="truncate">{cat.label}</span>
           </label>
           {matchesLetter && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              يبدأ بحرف {letter}
+            <span
+              title={`يبدأ بحرف ${letter}`}
+              aria-label={`يبدأ بحرف ${letter}`}
+              className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 shrink-0"
+            >
+              <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">يبدأ بحرف {letter}</span>
             </span>
           )}
           {mismatchLetter && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800">
-              <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-              لا يبدأ بحرف {letter}
+            <span
+              title={`لا يبدأ بحرف ${letter}`}
+              aria-label={`لا يبدأ بحرف ${letter}`}
+              className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 shrink-0"
+            >
+              <AlertCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">لا يبدأ بحرف {letter}</span>
             </span>
           )}
         </div>
@@ -163,11 +171,11 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint={isLast ? 'done' : 'next'}
-          placeholder={`اكتب ${cat.label} يبدأ بحرف ${letter}...`}
+          placeholder={`اكتب ${cat.label}...`}
           value={value}
           onChange={(e) => onChange(cat.id, e.target.value)}
           onBlur={onBlur}
-          className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+          className="w-full min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:text-xs sm:placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
         />
       </div>
     );
@@ -353,9 +361,9 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 pt-4 pb-28 sm:pb-12 animate-view-enter">
+    <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pt-3 sm:pt-4 pb-24 sm:pb-12 animate-view-enter">
       {/* Hero Round Letter & Server-Authoritative Timer Banner */}
-      <section className="ticket-surface rounded-3xl p-4 sm:p-6 mb-5 flex items-center justify-between gap-4">
+      <section className="ticket-surface rounded-3xl p-3.5 sm:p-6 mb-3.5 sm:mb-5 flex items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-4 sm:gap-5">
           {/* Sculpted Giant Arabic Letter Plaque */}
           <div
@@ -400,9 +408,9 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
         />
       </section>
 
-      {/* Category Answer Cards Grid */}
+      {/* Category Answer Cards Grid (2 side-by-side columns on mobile & desktop) */}
       <section aria-label="حقول الإجابات">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {room.settings.categories.map((cat, idx) => (
             <CategoryInputCard
               key={cat.id}
