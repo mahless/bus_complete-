@@ -108,7 +108,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-[#F8FAFC]">
           <div>
             <h2 id="return-modal-title" className="font-display text-lg font-extrabold text-[#0F1D36]">
-              عودة وإدارة الغرف
+              إدارة الغرف
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               تحكم بغرفتك النشطة والغرف المفتوحة وحسابك بسهولة

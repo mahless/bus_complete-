@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { History, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { History, LayoutGrid, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
   MatchHistoryRecord,
@@ -1378,11 +1378,11 @@ export default function App() {
             <button
               type="button"
               onClick={handleOpenReturnModal}
-              aria-label="عودة وإدارة الغرف والحساب"
+              aria-label="الغرف وإدارة الجلسة والحساب"
               className="relative inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-[#1D4ED8]/25 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
             >
-              <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>عودة</span>
+              <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>الغرف</span>
               {(room || savedSession) && (
                 <span
                   aria-hidden="true"
