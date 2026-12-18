@@ -98,11 +98,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <section className="lg:col-span-6 flex flex-col justify-between ticket-surface rounded-3xl p-5 sm:p-8">
           <div>
             <h1 className="font-display text-3xl sm:text-4xl font-black text-[#0F1D36] leading-tight [text-wrap:balance]">
-              اجمع أصدقاءك في جولة سريعة من «أوتوبيس كومبليت»
+              اجمع أصدقاءك في «أوتوبيس كومبليت»
             </h1>
-            <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed">
-              غرف خاصة برمز دعوة، مؤقت موحّد 200 ثانية، ومراجعة واعتماد الإجابات من قِبل المضيف.
-            </p>
 
             {/* Mode Switcher */}
             <div
@@ -320,7 +317,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F1D36]/95 via-[#0F1D36]/65 to-transparent pt-12 p-5 sm:p-6 text-white">
               <p className="font-display text-lg sm:text-xl font-extrabold leading-snug">
-                حرف واحد للجميع · 200 ثانية · اعتماد المضيف للإجابات
+                قرعة حرف 3 ثوانٍ · 150 ثانية للكتابة · اعتماد المضيف
               </p>
               <p className="mt-1 text-xs sm:text-sm text-slate-200">
                 10 نقاط للإجابة الفريدة · 5 نقاط للإجابة المكررة · 0 للمرفوضة أو الفارغة
@@ -337,7 +334,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div>
                 <p className="font-display font-bold text-[#1D4ED8]">01. اكتب بسرعة</p>
                 <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  يظهر حرف عربي موحّد للجميع ويبدأ عداد 200 ثانية لملء جميع التصنيفات.
+                  تبدأ قرعة سريعة لـ 3 ثوانٍ لاختيار حرف عربي موحّد، ثم عداد 150 ثانية لملء التصنيفات.
                 </p>
               </div>
               <div>

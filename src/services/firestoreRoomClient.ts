@@ -40,7 +40,9 @@ import type { ConnectionState } from './realtimeClient.ts';
 import { loadRoundDrafts } from './sessionStorage.ts';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const FIXED_ROUND_DURATION_SEC = 200;
+const FIXED_ROUND_DURATION_SEC = 150;
+const LETTER_DRAW_DURATION_MS = 3000;
+const HOST_HEARTBEAT_INTERVAL_MS = 40_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10;
 const MAX_PLAYERS_PER_ROOM = 16;
@@ -246,6 +248,7 @@ export class FirestoreRoomClient {
   private notifiedLockedRound = -1;
   private lastRoomState: StoredRoomState | null = null;
   private roundTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private networkCleanup: (() => void) | null = null;
 
   constructor(callbacks: FirestoreRoomCallbacks) {
@@ -540,6 +543,16 @@ export class FirestoreRoomClient {
         } else if (state.phase !== 'playing') {
           this.callbacks.onAnswerSyncState?.(false);
         }
+
+        // Maintain lightweight host-only heartbeat during idle phases so server-enforced host takeover never triggers while host is active
+        const shouldHeartbeat =
+          state.hostId === uid &&
+          (state.phase === 'lobby' || state.phase === 'reviewing' || state.phase === 'results');
+        if (shouldHeartbeat) {
+          this.ensureHostHeartbeat(currentConnId);
+        } else {
+          this.clearHostHeartbeat();
+        }
       },
       (error) => {
         if (this.connectionId !== currentConnId) return;
@@ -556,6 +569,7 @@ export class FirestoreRoomClient {
     this.networkCleanup?.();
     this.networkCleanup = null;
     this.clearLocalRoundTimeout();
+    this.clearHostHeartbeat();
     this.activeRoomCode = null;
     this.activeUid = null;
     this.bufferedDrafts = {};
@@ -565,6 +579,48 @@ export class FirestoreRoomClient {
     this.lastRoomState = null;
     this.callbacks.onAnswerSyncState?.(false);
     this.callbacks.onConnectionChange('disconnected');
+  }
+
+  private clearHostHeartbeat(): void {
+    if (this.hostHeartbeatTimer) {
+      clearInterval(this.hostHeartbeatTimer);
+      this.hostHeartbeatTimer = null;
+    }
+  }
+
+  private ensureHostHeartbeat(expectedConnId: number): void {
+    if (this.hostHeartbeatTimer) return;
+    this.hostHeartbeatTimer = setInterval(() => {
+      if (this.connectionId !== expectedConnId) {
+        this.clearHostHeartbeat();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const latest = this.lastRoomState;
+      if (
+        !latest ||
+        latest.hostId !== this.activeUid ||
+        (latest.phase !== 'lobby' && latest.phase !== 'reviewing' && latest.phase !== 'results')
+      ) {
+        this.clearHostHeartbeat();
+        return;
+      }
+      void this.mutateRoom(
+        (state, uid) => {
+          if (state.hostId !== uid) return 'NOOP';
+          if (state.phase !== 'lobby' && state.phase !== 'reviewing' && state.phase !== 'results') {
+            return 'NOOP';
+          }
+          const host = state.players.find((p) => p.id === uid);
+          if (host) {
+            host.lastSeenAt = Date.now();
+            host.isOnline = true;
+          }
+        },
+        1,
+      );
+    }, HOST_HEARTBEAT_INTERVAL_MS);
   }
 
   private clearLocalRoundTimeout(): void {
@@ -669,7 +725,13 @@ export class FirestoreRoomClient {
             throw new Error(`USER_ERR:${result}`);
           }
 
-          state.updatedAt = Date.now();
+          const now = Date.now();
+          const actor = state.players.find((p) => p.id === uid);
+          if (actor) {
+            actor.lastSeenAt = now;
+            actor.isOnline = true;
+          }
+          state.updatedAt = now;
           tx.update(ref, {
             phase: state.phase,
             stateJson: JSON.stringify(state),
@@ -850,7 +912,7 @@ export class FirestoreRoomClient {
         status: 'playing',
         votingClosed: false,
         startedAt: now,
-        endsAt: now + state.settings.roundDurationSec * 1000,
+        endsAt: now + state.settings.roundDurationSec * 1000 + LETTER_DRAW_DURATION_MS,
         lockedAt: null,
         endedByPlayerId: null,
         endReason: null,
@@ -905,6 +967,104 @@ export class FirestoreRoomClient {
       }
       round.votes[answerKey][uid] = approve;
     });
+  }
+
+  public castBulkVotes(votes: Record<string, boolean>): void {
+    const entries = Object.entries(votes);
+    if (entries.length === 0) return;
+    void this.mutateRoom((state, uid) => {
+      const round = state.currentRound;
+      if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') {
+        return 'تم إغلاق مراجعة الإجابات لهذه الجولة.';
+      }
+      if (state.hostId !== uid) {
+        return 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.';
+      }
+      let changed = false;
+      for (const [answerKey, approve] of entries) {
+        const validation = validateVoteAttempt({
+          round,
+          voterId: uid,
+          answerKey,
+          hostId: state.hostId,
+        });
+        if (!validation.allowed) continue;
+        if (!round.votes[answerKey]) {
+          round.votes[answerKey] = {};
+        }
+        if (round.votes[answerKey][uid] !== approve) {
+          round.votes[answerKey][uid] = approve;
+          changed = true;
+        }
+      }
+      return changed ? undefined : 'NOOP';
+    });
+  }
+
+  public async claimHost(): Promise<boolean> {
+    if (!this.activeRoomCode || !this.activeUid) return false;
+    const code = this.activeRoomCode;
+    const uid = this.activeUid;
+    const ref = doc(db, 'liveRooms', code);
+    try {
+      let claimed = false;
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const docData = snap.data() as LiveRoomDoc;
+        if (!docData.memberUids.includes(uid)) return;
+        if (docData.hostUid === uid) return;
+        if (
+          docData.phase !== 'lobby' &&
+          docData.phase !== 'reviewing' &&
+          docData.phase !== 'results'
+        ) {
+          throw new Error('USER_ERR:لا يمكن تغيير المضيف أثناء الجولة الجارية.');
+        }
+
+        const state = parseState(docData);
+        if (!state) return;
+
+        const now = Date.now();
+        state.hostId = uid;
+        for (const p of state.players) {
+          p.isHost = p.id === uid;
+          if (p.id === uid) {
+            p.isReady = true;
+            p.isOnline = true;
+            p.lastSeenAt = now;
+          }
+        }
+        state.updatedAt = now;
+
+        tx.update(ref, {
+          hostUid: uid,
+          stateJson: JSON.stringify(state),
+          updatedAt: serverTimestamp(),
+        });
+        claimed = true;
+      });
+      return claimed;
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : '';
+      if (msg.startsWith('USER_ERR:')) {
+        this.callbacks.onError('ACTION_REJECTED', msg.slice('USER_ERR:'.length));
+        return false;
+      }
+      const errCode =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+          : '';
+      if (errCode === 'permission-denied') {
+        this.callbacks.onError(
+          'ACTION_REJECTED',
+          'المضيف الحالي لا يزال نشطًا — انتظر دقيقة في حال انقطاعه ثم حاول مجددًا.',
+        );
+        return false;
+      }
+      this.callbacks.onError('ACTION_REJECTED', 'تعذر تولي الاستضافة الآن، حاول مجددًا.');
+      return false;
+    }
   }
 
   public finalizeVoting(): void {

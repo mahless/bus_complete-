@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, OctagonAlert, Save } from 'lucide-react';
-import { doesAnswerStartWithLetter } from '../engine/arabic.ts';
+import { AlertCircle, CheckCircle2, OctagonAlert, Save, Sparkles } from 'lucide-react';
+import { doesAnswerStartWithLetter, PLAYABLE_ARABIC_LETTERS } from '../engine/arabic.ts';
 import type { Category, PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { loadRoundDrafts, saveRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
+
+const LETTER_DRAW_DURATION_MS = 3000;
+const LETTER_REVEAL_HOLD_MS = 650;
+const DRAW_STEP_COUNT = 14;
 
 interface PlayScreenProps {
   room: PublicRoomState;
@@ -25,12 +29,15 @@ interface RoundTimerBadgeProps {
 
 /**
  * Isolated countdown timer component so 1-second ticks never re-render category inputs on low-end phones.
+ * Clamped to `durationSec` so the 3-second letter draw buffer holds cleanly at 02:30 before counting down.
  */
 const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
   ({ endsAt, durationSec, serverOffsetMs, onExpiredChange }) => {
+    const safeDuration = Math.max(1, durationSec || 150);
+
     const [remainingSec, setRemainingSec] = useState<number>(() => {
       const nowServer = Date.now() + serverOffsetMs;
-      return Math.max(0, Math.ceil((endsAt - nowServer) / 1000));
+      return Math.min(safeDuration, Math.max(0, Math.ceil((endsAt - nowServer) / 1000)));
     });
 
     const lastWarnSecRef = useRef<number>(999);
@@ -42,7 +49,7 @@ const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
 
       const updateTick = () => {
         const nowServer = Date.now() + serverOffsetMs;
-        const secs = Math.max(0, Math.ceil((endsAt - nowServer) / 1000));
+        const secs = Math.min(safeDuration, Math.max(0, Math.ceil((endsAt - nowServer) / 1000)));
         setRemainingSec((prev) => (prev === secs ? prev : secs));
         if (secs > 0 && secs <= 10 && secs < lastWarnSecRef.current) {
           lastWarnSecRef.current = secs;
@@ -57,12 +64,12 @@ const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
       updateTick();
       const interval = setInterval(updateTick, 500);
       return () => clearInterval(interval);
-    }, [endsAt, serverOffsetMs, onExpiredChange]);
+    }, [endsAt, safeDuration, serverOffsetMs, onExpiredChange]);
 
     const minutes = Math.floor(remainingSec / 60);
     const seconds = remainingSec % 60;
     const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    const progressRatio = Math.max(0, Math.min(1, remainingSec / Math.max(1, durationSec)));
+    const progressRatio = Math.max(0, Math.min(1, remainingSec / safeDuration));
     const isUrgent = remainingSec <= 30;
     const circumference = 2 * Math.PI * 38;
 
@@ -107,7 +114,9 @@ interface CategoryInputCardProps {
   value: string;
   isLocked: boolean;
   isLast: boolean;
+  registerInput: (categoryId: string, el: HTMLInputElement | null) => void;
   onChange: (categoryId: string, value: string) => void;
+  onEnterKey: (index: number) => void;
   onBlur: () => void;
 }
 
@@ -115,7 +124,18 @@ interface CategoryInputCardProps {
  * Memoized category input card so typing in one field does not re-render sibling inputs on budget mobile CPUs.
  */
 const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
-  ({ cat, index, letter, value, isLocked, isLast, onChange, onBlur }) => {
+  ({
+    cat,
+    index,
+    letter,
+    value,
+    isLocked,
+    isLast,
+    registerInput,
+    onChange,
+    onEnterKey,
+    onBlur,
+  }) => {
     const trimmed = value.trim();
     const matchesLetter = trimmed.length > 0 && doesAnswerStartWithLetter(trimmed, letter);
     const mismatchLetter = trimmed.length > 0 && !matchesLetter;
@@ -163,6 +183,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
         </div>
 
         <input
+          ref={(el) => registerInput(cat.id, el)}
           id={`answer-input-${cat.id}`}
           type="text"
           maxLength={60}
@@ -174,6 +195,12 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
           placeholder={`اكتب ${cat.label}...`}
           value={value}
           onChange={(e) => onChange(cat.id, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              onEnterKey(index);
+            }
+          }}
           onBlur={onBlur}
           className="w-full min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:text-xs sm:placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
         />
@@ -181,6 +208,17 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
     );
   },
 );
+
+function pickDifferentLetter(prevLetter: string, avoidTarget?: string): string {
+  for (let tries = 0; tries < 8; tries++) {
+    const idx = Math.floor(Math.random() * PLAYABLE_ARABIC_LETTERS.length);
+    const candidate = PLAYABLE_ARABIC_LETTERS[idx];
+    if (candidate !== prevLetter && candidate !== avoidTarget) {
+      return candidate;
+    }
+  }
+  return PLAYABLE_ARABIC_LETTERS[0];
+}
 
 export const PlayScreen: React.FC<PlayScreenProps> = ({
   room,
@@ -208,6 +246,20 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     return merged;
   });
 
+  // Synchronized 3-second interactive letter draw state
+  const [drawPhase, setDrawPhase] = useState<'spinning' | 'revealed' | 'done'>(() => {
+    if (!round) return 'done';
+    const remainingMs = Math.max(
+      0,
+      Math.min(LETTER_DRAW_DURATION_MS, round.startedAt + LETTER_DRAW_DURATION_MS - (Date.now() + serverOffsetMs)),
+    );
+    return remainingMs > 250 ? 'spinning' : 'done';
+  });
+  const [drawLetter, setDrawLetter] = useState<string>(() =>
+    round ? pickDifferentLetter('', round.letter) : 'أ',
+  );
+  const [drawStep, setDrawStep] = useState<number>(0);
+
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [timerExpired, setTimerExpired] = useState(false);
@@ -223,6 +275,17 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   roomCodeRef.current = room.code;
   const roundNumberRef = useRef(roundNumber);
   roundNumberRef.current = roundNumber;
+  const categoriesRef = useRef(room.settings.categories);
+  categoriesRef.current = room.settings.categories;
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const registerInput = useCallback((categoryId: string, el: HTMLInputElement | null) => {
+    if (el) {
+      inputRefs.current[categoryId] = el;
+    } else {
+      delete inputRefs.current[categoryId];
+    }
+  }, []);
 
   const flushAllNow = useCallback((forceNetwork = false) => {
     if (storageTimerRef.current) {
@@ -269,6 +332,106 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundKey]);
 
+  // Lightweight, low-CPU 3-second letter draw synced to round.startedAt
+  useEffect(() => {
+    if (!round || round.status !== 'playing') {
+      setDrawPhase('done');
+      return;
+    }
+
+    const remainingMs = Math.max(
+      0,
+      Math.min(
+        LETTER_DRAW_DURATION_MS,
+        round.startedAt + LETTER_DRAW_DURATION_MS - (Date.now() + serverOffsetMs),
+      ),
+    );
+
+    if (remainingMs <= 250) {
+      setDrawLetter(round.letter);
+      setDrawPhase('done');
+      return;
+    }
+
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      setDrawLetter(round.letter);
+      setDrawPhase('revealed');
+      soundFx.playLetterReveal();
+      timers.push(
+        setTimeout(() => {
+          setDrawPhase('done');
+        }, Math.min(900, remainingMs)),
+      );
+      return () => {
+        for (const t of timers) clearTimeout(t);
+      };
+    }
+
+    const spinBudgetMs = Math.max(500, remainingMs - LETTER_REVEAL_HOLD_MS);
+    setDrawPhase('spinning');
+    setDrawStep(0);
+
+    let lastPicked = pickDifferentLetter('', round.letter);
+    setDrawLetter(lastPicked);
+
+    // Quadratic decelerating schedule (~14 lightweight ticks — zero rAF loops or GPU thrashing)
+    for (let i = 1; i <= DRAW_STEP_COUNT; i++) {
+      const progress = i / (DRAW_STEP_COUNT + 1);
+      const delayMs = Math.round(spinBudgetMs * progress * progress);
+      const nextLetter = pickDifferentLetter(lastPicked, round.letter);
+      lastPicked = nextLetter;
+      timers.push(
+        setTimeout(() => {
+          setDrawLetter(nextLetter);
+          setDrawStep(i);
+          soundFx.playLetterSpinTick(i);
+        }, delayMs),
+      );
+    }
+
+    // Land on the official round letter with celebration chime
+    timers.push(
+      setTimeout(() => {
+        setDrawLetter(round.letter);
+        setDrawStep(DRAW_STEP_COUNT + 1);
+        setDrawPhase('revealed');
+        soundFx.playLetterReveal();
+      }, spinBudgetMs),
+    );
+
+    // Unlock inputs cleanly right at 3.0s
+    timers.push(
+      setTimeout(() => {
+        setDrawPhase('done');
+      }, remainingMs),
+    );
+
+    return () => {
+      for (const t of timers) clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roundKey]);
+
+  // Auto-focus first category input as soon as the 3-second draw completes
+  useEffect(() => {
+    if (drawPhase !== 'done' || !round || round.status !== 'playing' || timerExpired) return;
+    const firstCat = categoriesRef.current[0];
+    if (!firstCat) return;
+    const timer = setTimeout(() => {
+      const el = inputRefs.current[firstCat.id];
+      if (el && !el.disabled) {
+        el.focus({ preventScroll: true });
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [drawPhase, roundKey, round?.status, timerExpired]);
+
   // Flush pending answers on backgrounding, pagehide, OR unmount (crucial when another player locks the round!)
   useEffect(() => {
     const handleVisibilityOrHide = () => {
@@ -289,7 +452,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     };
   }, [flushAllNow]);
 
-  const isLocked = !round || round.status !== 'playing' || timerExpired;
+  const isLocked = !round || round.status !== 'playing' || timerExpired || drawPhase !== 'done';
   const isLockedRef = useRef(isLocked);
   isLockedRef.current = isLocked;
 
@@ -332,6 +495,28 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     flushAllNow(false);
   }, [flushAllNow]);
 
+  const handleEnterKey = useCallback(
+    (index: number) => {
+      if (isLockedRef.current) return;
+      const cats = categoriesRef.current;
+      const nextCat = cats[index + 1];
+      if (nextCat) {
+        const nextInput = inputRefs.current[nextCat.id];
+        if (nextInput && !nextInput.disabled) {
+          nextInput.focus();
+          return;
+        }
+      }
+      // On the last input, flush and dismiss mobile keyboard cleanly
+      const currentCat = cats[index];
+      if (currentCat) {
+        inputRefs.current[currentCat.id]?.blur();
+      }
+      flushAllNow(false);
+    },
+    [flushAllNow],
+  );
+
   const handleExpiredChange = useCallback(
     (expired: boolean) => {
       setTimerExpired(expired);
@@ -359,6 +544,70 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     // Reset submitting in case server rejects (e.g. empty error)
     setTimeout(() => setSubmitting(false), 1200);
   };
+
+  // Dedicated 3-Second Interactive Letter Draw Stage (prevents spoiling the letter before landing)
+  if (drawPhase !== 'done') {
+    const isRevealed = drawPhase === 'revealed';
+    const progressPct = isRevealed
+      ? 100
+      : Math.min(92, Math.round(((drawStep + 1) / (DRAW_STEP_COUNT + 1)) * 100));
+
+    return (
+      <div
+        data-testid="letter-draw-stage"
+        className="mx-auto w-full max-w-2xl px-4 sm:px-6 py-10 sm:py-16 flex flex-col items-center justify-center animate-view-enter"
+      >
+        <section className="w-full ticket-surface rounded-3xl p-7 sm:p-10 text-center">
+          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-[#1D4ED8] mb-3">
+            <Sparkles className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            <span>
+              الجولة {round.roundNumber} من {room.settings.totalRounds} · قرعة الحرف
+            </span>
+          </div>
+
+          <h1 className="font-display text-2xl sm:text-3xl font-black text-[#0F1D36]">
+            {isRevealed ? 'حرف الجولة جاهز — استعد!' : 'جارٍ سحب حرف الجولة...'}
+          </h1>
+
+          {/* Giant Tactile Letter Drum Plaque */}
+          <div className="my-7 flex items-center justify-center">
+            <div
+              data-testid="letter-draw-tile"
+              className={`w-32 h-32 sm:w-40 sm:h-40 rounded-3xl border-4 border-[#0F1D36] flex items-center justify-center select-none transition-transform duration-150 ${
+                isRevealed
+                  ? 'bg-amber-400 shadow-[0_8px_0_#0F1D36] scale-110'
+                  : 'bg-[#EFF6FF] shadow-[0_5px_0_#0F1D36] scale-100'
+              }`}
+            >
+              <span
+                className={`font-display text-7xl sm:text-8xl font-black leading-none ${
+                  isRevealed ? 'text-[#0F1D36]' : 'text-[#1D4ED8]'
+                }`}
+              >
+                {drawLetter}
+              </span>
+            </div>
+          </div>
+
+          {/* Crisp Lightweight Progress Track */}
+          <div className="mx-auto max-w-xs h-2.5 rounded-full bg-slate-200 overflow-hidden border border-slate-300/80">
+            <div
+              className={`h-full rounded-full transition-all duration-150 ${
+                isRevealed ? 'bg-emerald-500' : 'bg-[#1D4ED8]'
+              }`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          <p className="mt-4 text-xs sm:text-sm font-bold text-slate-600">
+            {isRevealed
+              ? `ابدأ الكتابة الآن! لديك ${round.durationSec || 150} ثانية لملء ${totalCategories} تصنيفات.`
+              : `ستبدأ الجولة فور توقف القرعة (مدة الجولة ${round.durationSec || 150} ثانية).`}
+          </p>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pt-3 sm:pt-4 pb-24 sm:pb-12 animate-view-enter">
@@ -402,7 +651,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
         {/* Isolated Visual Circular Timer */}
         <RoundTimerBadge
           endsAt={round.endsAt}
-          durationSec={round.durationSec}
+          durationSec={round.durationSec || 150}
           serverOffsetMs={serverOffsetMs}
           onExpiredChange={handleExpiredChange}
         />
@@ -420,7 +669,9 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
               value={answers[cat.id] ?? ''}
               isLocked={isLocked}
               isLast={idx === totalCategories - 1}
+              registerInput={registerInput}
               onChange={handleFieldChange}
+              onEnterKey={handleEnterKey}
               onBlur={handleBlurFlush}
             />
           ))}

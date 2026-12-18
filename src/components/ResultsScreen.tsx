@@ -13,12 +13,15 @@ import {
 import type { PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { PlayerAvatar } from './Avatars.tsx';
+import { HostClaimBanner } from './HostClaimBanner.tsx';
 
 interface ResultsScreenProps {
   room: PublicRoomState;
   currentPlayerId: string;
+  serverOffsetMs: number;
   onNextRound: () => void;
   onPlayAgain: () => void;
+  onClaimHost: () => void;
   onLeaveRoom: () => void;
   onOpenHistory: () => void;
 }
@@ -26,8 +29,10 @@ interface ResultsScreenProps {
 export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   room,
   currentPlayerId,
+  serverOffsetMs,
   onNextRound,
   onPlayAgain,
+  onClaimHost,
   onLeaveRoom,
   onOpenHistory,
 }) => {
@@ -56,6 +61,14 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 py-6 sm:py-8 animate-view-enter">
+      {/* Host Inactivity Recovery Banner for Non-Hosts */}
+      <HostClaimBanner
+        room={room}
+        currentPlayerId={currentPlayerId}
+        serverOffsetMs={serverOffsetMs}
+        onClaimHost={onClaimHost}
+      />
+
       {/* Winner or Round Completion Banner */}
       <section
         className={`rounded-3xl p-6 sm:p-8 mb-6 border-2 border-[#0F1D36] ${

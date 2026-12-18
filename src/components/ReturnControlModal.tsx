@@ -22,6 +22,7 @@ interface ReturnControlModalProps {
   savedSession: SessionCredentials | null;
   isViewingRoom: boolean;
   isSignedIn: boolean;
+  isAnonymous?: boolean;
   userDisplayName: string | null;
   userEmail: string | null;
   authBusy: boolean;
@@ -59,6 +60,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
   savedSession,
   isViewingRoom,
   isSignedIn,
+  isAnonymous = false,
   userDisplayName,
   userEmail,
   authBusy,
@@ -319,26 +321,45 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
           {/* Account & Sign Out Section */}
           <section aria-label="الحساب" className="pt-3 border-t border-slate-200">
             {isSignedIn ? (
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-[#0F1D36] truncate">
-                    {userDisplayName || 'حسابك المسجّل'}
-                  </p>
-                  {userEmail && (
-                    <p className="text-xs text-slate-500 truncate" dir="ltr">
-                      {userEmail}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-[#0F1D36] truncate">
+                      {isAnonymous ? 'دخول سريع (ضيف)' : userDisplayName || 'حسابك المسجّل'}
                     </p>
-                  )}
+                    {isAnonymous ? (
+                      <p className="text-xs text-slate-500">
+                        يمكنك اللعب مباشرة أو تسجيل الدخول بحساب Google لحفظ سجلك السحابي.
+                      </p>
+                    ) : (
+                      userEmail && (
+                        <p className="text-xs text-slate-500 truncate" dir="ltr">
+                          {userEmail}
+                        </p>
+                      )
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    disabled={authBusy}
+                    className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>تسجيل خروج</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  disabled={authBusy}
-                  className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>تسجيل خروج</span>
-                </button>
+                {isAnonymous && (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    disabled={authBusy}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl border border-[#1D4ED8]/30 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold transition-colors disabled:opacity-60"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>تسجيل الدخول بحساب Google لحفظ السجل</span>
+                  </button>
+                )}
               </div>
             ) : (
               <button

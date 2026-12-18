@@ -38,6 +38,7 @@ import {
   completeGoogleRedirectSignIn,
   formatFirebaseAuthError,
   isAuthCancellationError,
+  signInAsGuest,
   signInWithGoogle,
   signOutFromGoogle,
 } from './services/firebase.ts';
@@ -169,7 +170,7 @@ export default function App() {
         apiJson<{ history?: MatchHistoryRecord[] }>('/api/history', { method: 'GET' }, 1)
           .then((res) => (res.ok && Array.isArray(res.data.history) ? res.data.history : []))
           .catch(() => [] as MatchHistoryRecord[]),
-        cloudUserRef.current
+        cloudUserRef.current && !cloudUserRef.current.isAnonymous
           ? fetchCloudMatchHistory(cloudUserRef.current.uid).catch(() => [] as MatchHistoryRecord[])
           : Promise.resolve([] as MatchHistoryRecord[]),
       ]);
@@ -199,12 +200,10 @@ export default function App() {
       setServerOffsetMs(offset);
       setView('room');
 
-      // Sound effects on key phase transitions
+      // Sound effects on key phase transitions (round start chime is played by PlayScreen's 3s letter draw)
       const prev = prevPhaseRef.current;
       if (prev && prev !== nextRoom.phase) {
-        if (nextRoom.phase === 'playing') {
-          soundFx.playRoundStart();
-        } else if (nextRoom.phase === 'finished') {
+        if (nextRoom.phase === 'finished') {
           soundFx.playVictory();
         }
         if (nextRoom.phase === 'results' || nextRoom.phase === 'finished') {
@@ -359,6 +358,11 @@ export default function App() {
           }
         }
 
+        if (user.isAnonymous) {
+          setCloudProfile(null);
+          return;
+        }
+
         const fallbackName = profileRef.current.name.trim() || user.displayName || 'لاعب';
         const fallbackAvatar = profileRef.current.avatarId;
 
@@ -405,9 +409,9 @@ export default function App() {
     }
   }, [cloudUser, view, fetchHistory]);
 
-  // Sync room status & finished match records to Firestore for signed-in users
+  // Sync room status & finished match records to Firestore for verified Google-signed-in users
   useEffect(() => {
-    if (!cloudUser || !room || !activeCreds) return;
+    if (!cloudUser || cloudUser.isAnonymous || !room || !activeCreds) return;
 
     if (
       room.hostId === activeCreds.playerId &&
@@ -508,7 +512,7 @@ export default function App() {
 
     const signedInUser = cloudUserRef.current;
     const trimmed = next.name.trim();
-    if (!signedInUser || !trimmed) return;
+    if (!signedInUser || signedInUser.isAnonymous || !trimmed) return;
 
     const currentCloud = cloudProfileRef.current;
     if (
@@ -826,8 +830,20 @@ export default function App() {
       );
       if (!result.ok) {
         if (isBackendUnavailable(result)) {
-          if (cloudUserRef.current) {
-            await createRoomViaFirestore(cloudUserRef.current, trimmedName, totalRounds);
+          let activeUser = cloudUserRef.current;
+          if (!activeUser) {
+            try {
+              const guestCred = await signInAsGuest();
+              activeUser = guestCred.user;
+              cloudUserRef.current = activeUser;
+              setCloudUser(activeUser);
+              showToast('تم الدخول السريع كضيف — استمتع باللعب!');
+            } catch {
+              // Fall back cleanly to Google sign-in prompt if Anonymous Auth is disabled in Firebase Console
+            }
+          }
+          if (activeUser) {
+            await createRoomViaFirestore(activeUser, trimmedName, totalRounds);
             return;
           }
           pendingCloudActionRef.current = { type: 'create', totalRounds };
@@ -857,7 +873,7 @@ export default function App() {
       setView('room');
       realtimeRef.current?.connect(creds);
 
-      if (cloudUserRef.current) {
+      if (cloudUserRef.current && !cloudUserRef.current.isAnonymous) {
         lastSyncedRoomKeyRef.current = `${data.room.code}_lobby_0`;
         void syncCloudRoomSnapshot(cloudUserRef.current.uid, data.room, true).catch(() => {
           // Logged via handleFirestoreError
@@ -908,11 +924,25 @@ export default function App() {
       if (!result.ok) {
         // Also check Firestore live rooms if backend is unavailable OR room wasn't found on Express
         if (isBackendUnavailable(result)) {
-          if (cloudUserRef.current) {
-            await joinRoomViaFirestore(cloudUserRef.current, trimmedName, cleanCode);
+          let activeUser = cloudUserRef.current;
+          const definitelyNoExpress =
+            result.status !== 404 || result.needsRefresh || result.error === 'حدث خطأ من الخادم، حاول مجددًا.';
+          if (!activeUser && definitelyNoExpress) {
+            try {
+              const guestCred = await signInAsGuest();
+              activeUser = guestCred.user;
+              cloudUserRef.current = activeUser;
+              setCloudUser(activeUser);
+              showToast('تم الدخول السريع كضيف — استمتع باللعب!');
+            } catch {
+              // Fall back cleanly to Google sign-in prompt if Anonymous Auth is disabled in Firebase Console
+            }
+          }
+          if (activeUser) {
+            await joinRoomViaFirestore(activeUser, trimmedName, cleanCode);
             return;
           }
-          if (result.status !== 404 || result.needsRefresh || result.error === 'حدث خطأ من الخادم، حاول مجددًا.') {
+          if (definitelyNoExpress) {
             pendingCloudActionRef.current = { type: 'join', code: cleanCode };
             setErrorMessage('سجّل الدخول بحساب Google للانضمام إلى الغرفة عبر السحابة.');
             setErrorNeedsSignIn(true);
@@ -1407,7 +1437,7 @@ export default function App() {
           <HistoryScreen
             history={history}
             loading={historyLoading}
-            isSignedIn={Boolean(cloudUser)}
+            isSignedIn={Boolean(cloudUser && !cloudUser.isAnonymous)}
             cloudProfile={cloudProfile}
             onSignIn={() => void handleSignIn()}
             onRefresh={() => void fetchHistory()}
@@ -1421,9 +1451,11 @@ export default function App() {
               <LobbyScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
+                serverOffsetMs={serverOffsetMs}
                 onToggleReady={() => getActiveClient()?.toggleReady()}
                 onUpdateSettings={handleUpdateSettings}
                 onStartRound={() => getActiveClient()?.startRound()}
+                onClaimHost={() => void getActiveClient()?.claimHost()}
                 onLeaveRoom={handleLeaveRoom}
               />
             )}
@@ -1445,6 +1477,7 @@ export default function App() {
               <ReviewScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
+                serverOffsetMs={serverOffsetMs}
                 isSyncingOwnAnswers={syncingOwnAnswers}
                 onRetrySyncAnswers={async () => {
                   const rNum = room.currentRound?.roundNumber;
@@ -1460,6 +1493,8 @@ export default function App() {
                   return ok;
                 }}
                 onCastVote={(answerKey, approve) => getActiveClient()?.castVote(answerKey, approve)}
+                onCastBulkVotes={(votes) => getActiveClient()?.castBulkVotes(votes)}
+                onClaimHost={() => void getActiveClient()?.claimHost()}
                 onFinalizeVoting={() => getActiveClient()?.finalizeVoting()}
               />
             )}
@@ -1468,8 +1503,10 @@ export default function App() {
               <ResultsScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
+                serverOffsetMs={serverOffsetMs}
                 onNextRound={() => getActiveClient()?.nextRound()}
                 onPlayAgain={() => getActiveClient()?.playAgain()}
+                onClaimHost={() => void getActiveClient()?.claimHost()}
                 onLeaveRoom={handleLeaveRoom}
                 onOpenHistory={handleOpenHistory}
               />
@@ -1525,6 +1562,7 @@ export default function App() {
         savedSession={savedSession}
         isViewingRoom={view === 'room' && Boolean(room && activeCreds)}
         isSignedIn={Boolean(cloudUser)}
+        isAnonymous={Boolean(cloudUser?.isAnonymous)}
         userDisplayName={cloudProfile?.displayName || cloudUser?.displayName || null}
         userEmail={cloudUser?.email || null}
         authBusy={authBusy}

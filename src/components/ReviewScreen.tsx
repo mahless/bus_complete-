@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Copy,
@@ -19,22 +20,29 @@ import { getVotingProgress, makeAnswerKey } from '../engine/voting.ts';
 import { loadRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
 import { PlayerAvatar } from './Avatars.tsx';
+import { HostClaimBanner } from './HostClaimBanner.tsx';
 
 interface ReviewScreenProps {
   room: PublicRoomState;
   currentPlayerId: string;
+  serverOffsetMs: number;
   isSyncingOwnAnswers?: boolean;
   onRetrySyncAnswers?: () => Promise<boolean>;
   onCastVote: (answerKey: string, approve: boolean) => void;
+  onCastBulkVotes: (votes: Record<string, boolean>) => void;
+  onClaimHost: () => void;
   onFinalizeVoting: () => void;
 }
 
 export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   room,
   currentPlayerId,
+  serverOffsetMs,
   isSyncingOwnAnswers = false,
   onRetrySyncAnswers,
   onCastVote,
+  onCastBulkVotes,
+  onClaimHost,
   onFinalizeVoting,
 }) => {
   const round = room.currentRound;
@@ -95,6 +103,41 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     onCastVote(answerKey, approve);
   };
 
+  // Compute unapproved valid-letter answers for 1-click host fast approval (single atomic write!)
+  const pendingValidVotesMap: Record<string, boolean> = {};
+  if (isHost) {
+    for (const [key, entry] of Object.entries(round.answers)) {
+      if (entry.isEmpty || !entry.startsWithLetter) continue;
+      const hostVoted = round.votes[key]?.[room.hostId];
+      if (hostVoted !== true) {
+        pendingValidVotesMap[key] = true;
+      }
+    }
+  }
+  const pendingValidCount = Object.keys(pendingValidVotesMap).length;
+
+  const handleBulkApproveAllValid = () => {
+    if (!isHost || pendingValidCount === 0) return;
+    soundFx.playVoteClick(true);
+    onCastBulkVotes(pendingValidVotesMap);
+  };
+
+  const handleBulkApproveCategory = (categoryId: string) => {
+    if (!isHost) return;
+    const catVotes: Record<string, boolean> = {};
+    for (const pid of round.roundPlayerIds) {
+      const key = makeAnswerKey(pid, categoryId);
+      const entry = round.answers[key];
+      if (!entry || entry.isEmpty || !entry.startsWithLetter) continue;
+      if (round.votes[key]?.[room.hostId] !== true) {
+        catVotes[key] = true;
+      }
+    }
+    if (Object.keys(catVotes).length === 0) return;
+    soundFx.playVoteClick(true);
+    onCastBulkVotes(catVotes);
+  };
+
   const handleManualRetry = async () => {
     if (!onRetrySyncAnswers || retryingManual) return;
     setRetryingManual(true);
@@ -139,6 +182,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         </div>
       )}
 
+      {/* Host Inactivity Recovery Banner for Non-Hosts */}
+      <HostClaimBanner
+        room={room}
+        currentPlayerId={currentPlayerId}
+        serverOffsetMs={serverOffsetMs}
+        onClaimHost={onClaimHost}
+      />
+
       {/* Review Summary Banner */}
       <section className="ticket-surface rounded-3xl p-5 sm:p-6 mb-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -153,7 +204,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
                 {round.endReason === 'autobus_complete' && endedByPlayer
                   ? `أوقف «${endedByPlayer.name}» الجولة بضغط أوتوبيس كومبليت`
-                  : 'انتهى مؤقت 200 ثانية وتم إغلاق جميع الإجابات تلقائيًا'}
+                  : `انتهى مؤقت ${round.durationSec || 150} ثانية وتم إغلاق جميع الإجابات تلقائيًا`}
                 {' · '}
                 الإجابات المراجعة:{' '}
                 <strong className="font-mono-num text-[#1D4ED8]">
@@ -164,14 +215,27 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           </div>
 
           {isHost && (
-            <button
-              type="button"
-              onClick={onFinalizeVoting}
-              className="min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
-            >
-              <Gavel className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>اعتماد النتائج واحتساب النقاط</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingValidCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="bulk-approve-valid-btn"
+                  onClick={handleBulkApproveAllValid}
+                  className="min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap btn-tactile"
+                >
+                  <CheckCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>اعتماد كل الصحيحة ({pendingValidCount})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onFinalizeVoting}
+                className="min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
+              >
+                <Gavel className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>اعتماد النتائج واحتساب النقاط</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -242,15 +306,35 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         {visibleCategories.map((cat) => {
           const matchingGroups = findMatchingAnswerGroups(round, cat.id);
 
+          const catPendingValidCount = isHost
+            ? round.roundPlayerIds.filter((pid) => {
+                const key = makeAnswerKey(pid, cat.id);
+                const e = round.answers[key];
+                return e && !e.isEmpty && e.startsWithLetter && round.votes[key]?.[room.hostId] !== true;
+              }).length
+            : 0;
+
           return (
             <section key={cat.id} className="ticket-surface rounded-3xl p-4 sm:p-6">
-              <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
                 <h2 className="font-display text-lg font-extrabold text-[#0F1D36]">
                   تصنيف: {cat.label}
                 </h2>
-                <span className="text-xs font-bold text-slate-500">
-                  الحرف المطلوب: {round.letter}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-500">
+                    الحرف المطلوب: {round.letter}
+                  </span>
+                  {isHost && catPendingValidCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleBulkApproveCategory(cat.id)}
+                      className="min-h-[34px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>اعتماد الكل ({catPendingValidCount})</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-4 divide-y divide-slate-100">

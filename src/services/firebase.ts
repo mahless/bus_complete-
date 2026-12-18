@@ -5,6 +5,7 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   setPersistence,
+  signInAnonymously,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -134,6 +135,16 @@ export async function signInWithGoogle(
 
 export const completeGoogleRedirectSignIn = () => getRedirectResult(auth);
 export const signOutFromGoogle = () => signOut(auth);
+export const signInAsGuest = () => signInAnonymously(auth);
+
+export function isAnonymousAuthDisabledError(error: unknown): boolean {
+  const code = getFirebaseAuthErrorCode(error);
+  return (
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/admin-restricted-operation' ||
+    code === 'auth/restricted-operation'
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',

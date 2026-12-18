@@ -74,6 +74,16 @@ class SoundEffects {
     this.playTone(approved ? 660 : 330, 0.08, 'triangle', 0.06, 0);
   }
 
+  public playLetterSpinTick(stepIndex: number): void {
+    const baseFreq = 320 + Math.min(14, stepIndex) * 24;
+    this.playTone(baseFreq, 0.045, 'triangle', 0.045, 0);
+  }
+
+  public playLetterReveal(): void {
+    this.playTone(523.25, 0.12, 'triangle', 0.09, 0);
+    this.playTone(783.99, 0.24, 'triangle', 0.1, 0.09);
+  }
+
   public playVictory(): void {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {

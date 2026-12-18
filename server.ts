@@ -182,8 +182,14 @@ async function startServer() {
           case 'review:cast_vote':
             roomManager.handleCastVote(ws, parsed.answerKey, parsed.approve);
             break;
+          case 'review:cast_bulk_votes':
+            roomManager.handleCastBulkVotes(ws, parsed.votes);
+            break;
           case 'review:finalize_voting':
             roomManager.handleFinalizeVoting(ws);
+            break;
+          case 'room:claim_host':
+            roomManager.handleClaimHost(ws);
             break;
           case 'room:play_again':
             roomManager.handlePlayAgain(ws);

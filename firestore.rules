@@ -409,12 +409,12 @@ service cloud.firestore {
     }
 
     match /liveRooms/{roomCode} {
-      // Any signed-in player with the exact secret invite code can read/join the room;
+      // Any signed-in player (Google or Guest Anonymous) with the exact secret invite code can read/join the room;
       // list is restricted strictly to rooms the player is already a member of.
       allow get: if isSignedIn() && isValidRoomCode(roomCode);
       allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidRoomCode(roomCode)
         && isValidLiveRoom(incoming(), roomCode)
         && incoming().hostUid == request.auth.uid
@@ -424,14 +424,14 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidRoomCode(roomCode)
         && isValidLiveRoom(incoming(), roomCode)
         && incoming().code == existing().code
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Existing room member gameplay action or leaving the room
+          // Action 1: Existing room member gameplay action, leaving, or claiming host after host inactivity
           (
             request.auth.uid in existing().memberUids
             && (
@@ -446,6 +446,17 @@ service cloud.firestore {
                 && !(request.auth.uid in incoming().memberUids)
                 && incoming().memberUids.size() == existing().memberUids.size() - 1
                 && existing().memberUids.hasAll(incoming().memberUids)
+              )
+              ||
+              // Action 1c: Claim host role if the room/host has been inactive for >= 55 seconds
+              (
+                existing().phase in ['lobby', 'reviewing', 'results']
+                && incoming().phase == existing().phase
+                && incoming().memberUids == existing().memberUids
+                && incoming().hostUid == request.auth.uid
+                && existing().hostUid != request.auth.uid
+                && request.time > existing().updatedAt + duration.value(55, 's')
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hostUid', 'stateJson', 'updatedAt'])
               )
             )
           )
@@ -464,7 +475,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidRoomCode(roomCode)
         && existing().hostUid == request.auth.uid;
     }

@@ -342,8 +342,17 @@ export class RealtimeClient {
     this.send({ type: 'review:cast_vote', answerKey, approve });
   }
 
+  public castBulkVotes(votes: Record<string, boolean>): void {
+    if (Object.keys(votes).length === 0) return;
+    this.send({ type: 'review:cast_bulk_votes', votes });
+  }
+
   public finalizeVoting(): void {
     this.send({ type: 'review:finalize_voting' });
+  }
+
+  public claimHost(): void {
+    this.send({ type: 'room:claim_host' });
   }
 
   public nextRound(): void {

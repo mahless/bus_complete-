@@ -91,3 +91,112 @@ test('RoomManager accepts late-arriving guest answers within post-lock grace win
     assert.equal(afterVoteState.room.currentRound?.answers[guestBoyKey]?.rawText, 'أمير');
   }
 });
+
+test('RoomManager enforces fixed 150s duration (+3s letter draw buffer), bulk host approval, and host claim recovery', () => {
+  const manager = new RoomManager();
+  const created = manager.createRoom({
+    playerName: 'المضيف',
+    avatarId: 'bus_captain',
+    totalRounds: 2,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(created.room.settings.roundDurationSec, 150);
+
+  const joined = manager.joinRoom({
+    code: created.room.code,
+    playerName: 'كريم',
+    avatarId: 'falcon',
+  });
+  assert.equal(joined.ok, true);
+  if (!joined.ok) return;
+
+  const hostSock = createMockSocket();
+  const guestSock = createMockSocket();
+  manager.subscribeSocket(hostSock.ws, created.room.code, created.playerId, created.sessionToken);
+  manager.subscribeSocket(guestSock.ws, created.room.code, joined.playerId, joined.sessionToken);
+
+  // Start round and check 150s + 3s letter draw buffer
+  manager.handleStartRound(hostSock.ws);
+  const startedState = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(startedState.ok, true);
+  if (!startedState.ok || !startedState.room.currentRound) return;
+
+  const round = startedState.room.currentRound;
+  assert.equal(round.durationSec, 150);
+  assert.equal(round.endsAt - round.startedAt, 153_000);
+
+  const cat0 = created.room.settings.categories[0].id;
+  const cat1 = created.room.settings.categories[1].id;
+  const letter = round.letter;
+
+  // Both players submit answers starting with round letter
+  manager.handleSyncAnswers(guestSock.ws, {
+    [cat0]: `${letter}حمد`,
+    [cat1]: `${letter}سماء`,
+  });
+  manager.handleAutobusComplete(hostSock.ws, {
+    [cat0]: `${letter}دهم`,
+    [cat1]: `${letter}مل`,
+  });
+
+  const kHost0 = makeAnswerKey(created.playerId, cat0);
+  const kHost1 = makeAnswerKey(created.playerId, cat1);
+  const kGuest0 = makeAnswerKey(joined.playerId, cat0);
+  const kGuest1 = makeAnswerKey(joined.playerId, cat1);
+
+  // Guest cannot cast bulk votes
+  guestSock.sent.length = 0;
+  manager.handleCastBulkVotes(guestSock.ws, { [kHost0]: true, [kGuest0]: true });
+  const rejectedMsg = guestSock.sent.find(
+    (m) => m && typeof m === 'object' && (m as { type?: string }).type === 'error',
+  );
+  assert.ok(rejectedMsg, 'Non-host bulk vote must be rejected');
+
+  // Host approves all 4 answers in 1 single bulk call
+  manager.handleCastBulkVotes(hostSock.ws, {
+    [kHost0]: true,
+    [kHost1]: true,
+    [kGuest0]: true,
+    [kGuest1]: true,
+  });
+
+  const afterBulk = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(afterBulk.ok, true);
+  if (afterBulk.ok && afterBulk.room.currentRound) {
+    for (const k of [kHost0, kHost1, kGuest0, kGuest1]) {
+      assert.equal(afterBulk.room.currentRound.votes[k]?.[created.playerId], true);
+    }
+  }
+
+  // Guest cannot claim host while host is online & active
+  guestSock.sent.length = 0;
+  manager.handleClaimHost(guestSock.ws);
+  const claimBlocked = guestSock.sent.find(
+    (m) => m && typeof m === 'object' && (m as { code?: string }).code === 'HOST_STILL_ACTIVE',
+  );
+  assert.ok(claimBlocked, 'Active host must not be hijacked');
+
+  // Host disconnects -> Guest can now claim host cleanly
+  manager.handleDisconnect(hostSock.ws);
+  manager.handleClaimHost(guestSock.ws);
+
+  const afterClaim = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: joined.playerId,
+    sessionToken: joined.sessionToken,
+  });
+  assert.equal(afterClaim.ok, true);
+  if (afterClaim.ok) {
+    assert.equal(afterClaim.room.hostId, joined.playerId);
+  }
+});
+

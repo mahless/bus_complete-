@@ -173,7 +173,9 @@ export type ClientWSMessage =
   | { type: 'round:sync_answers'; answers: Record<string, string> }
   | { type: 'round:autobus_complete'; answers: Record<string, string> }
   | { type: 'review:cast_vote'; answerKey: string; approve: boolean }
+  | { type: 'review:cast_bulk_votes'; votes: Record<string, boolean> }
   | { type: 'review:finalize_voting' }
+  | { type: 'room:claim_host' }
   | { type: 'room:next_round' }
   | { type: 'room:play_again' }
   | { type: 'room:leave' };

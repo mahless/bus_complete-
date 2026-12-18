@@ -26,7 +26,9 @@ import {
   type PersistedRoomRecord,
 } from './store.ts';
 
-export const FIXED_ROUND_DURATION_SEC = 200;
+export const FIXED_ROUND_DURATION_SEC = 150;
+export const LETTER_DRAW_DURATION_MS = 3000;
+const HOST_INACTIVE_CLAIM_MS = 60_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10;
 const MAX_PLAYERS_PER_ROOM = 16;
@@ -576,7 +578,7 @@ export class RoomManager {
       record.state.settings.categories = check.sanitized;
     }
 
-    // Round duration is fixed at 200 seconds per specification
+    // Round duration is fixed at 150 seconds per specification
     record.state.settings.roundDurationSec = FIXED_ROUND_DURATION_SEC;
     this.persist();
     this.broadcastRoomState(binding.roomCode);
@@ -641,7 +643,7 @@ export class RoomManager {
 
     const startedAt = Date.now();
     const durationSec = FIXED_ROUND_DURATION_SEC;
-    const endsAt = startedAt + durationSec * 1000;
+    const endsAt = startedAt + durationSec * 1000 + LETTER_DRAW_DURATION_MS;
 
     const roundPlayerIds = record.state.players.map((p) => p.id);
     const answers: Record<string, AnswerEntry> = {};
@@ -680,7 +682,7 @@ export class RoomManager {
 
     record.state.currentRound = newRound;
     record.state.phase = 'playing';
-    this.armRoundTimer(roomCode, durationSec * 1000);
+    this.armRoundTimer(roomCode, durationSec * 1000 + LETTER_DRAW_DURATION_MS);
     this.persist();
     this.broadcastRoomState(roomCode);
   }
@@ -894,6 +896,89 @@ export class RoomManager {
       round.votes[answerKey] = {};
     }
     round.votes[answerKey][player.id] = Boolean(approve);
+
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
+  }
+
+  public handleCastBulkVotes(ws: WebSocket, votesMap: Record<string, boolean>): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+    const round = record.state.currentRound;
+
+    if (!round || round.status !== 'reviewing' || round.votingClosed) return;
+    if (record.state.hostId !== player.id) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'VOTE_REJECTED',
+        message: 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.',
+      });
+      return;
+    }
+    if (!votesMap || typeof votesMap !== 'object') return;
+
+    let changed = false;
+    for (const [answerKey, approve] of Object.entries(votesMap)) {
+      const validation = validateVoteAttempt({
+        round,
+        voterId: player.id,
+        answerKey,
+        hostId: record.state.hostId,
+      });
+      if (!validation.allowed) continue;
+      if (!round.votes[answerKey]) {
+        round.votes[answerKey] = {};
+      }
+      const nextVal = Boolean(approve);
+      if (round.votes[answerKey][player.id] !== nextVal) {
+        round.votes[answerKey][player.id] = nextVal;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      player.lastSeenAt = Date.now();
+      this.persist();
+      this.broadcastRoomState(binding.roomCode);
+    }
+  }
+
+  public handleClaimHost(ws: WebSocket): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+
+    if (record.state.hostId === player.id) return;
+    if (!['lobby', 'reviewing', 'results'].includes(record.state.phase)) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'INVALID_PHASE',
+        message: 'يمكن تولي الاستضافة في غرفة الانتظار أو المراجعة أو النتائج فقط.',
+      });
+      return;
+    }
+
+    const currentHost = record.state.players.find((p) => p.id === record.state.hostId);
+    const now = Date.now();
+    const hostAwayMs = currentHost ? now - currentHost.lastSeenAt : HOST_INACTIVE_CLAIM_MS;
+    const hostDisconnected = !currentHost || !currentHost.isOnline;
+
+    if (!hostDisconnected && hostAwayMs < HOST_INACTIVE_CLAIM_MS) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'HOST_STILL_ACTIVE',
+        message: 'المضيف الحالي ما زال متصلًا ونشطًا في الغرفة.',
+      });
+      return;
+    }
+
+    record.state.hostId = player.id;
+    for (const p of record.state.players) {
+      p.isHost = p.id === player.id;
+    }
+    player.isReady = true;
+    player.lastSeenAt = now;
 
     this.persist();
     this.broadcastRoomState(binding.roomCode);

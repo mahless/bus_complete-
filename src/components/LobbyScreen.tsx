@@ -25,22 +25,27 @@ import {
 } from '../engine/categories.ts';
 import type { Category, PublicRoomState } from '../engine/types.ts';
 import { PlayerAvatar } from './Avatars.tsx';
+import { HostClaimBanner } from './HostClaimBanner.tsx';
 
 interface LobbyScreenProps {
   room: PublicRoomState;
   currentPlayerId: string;
+  serverOffsetMs: number;
   onToggleReady: () => void;
   onUpdateSettings: (payload: { totalRounds?: number; categories?: Category[] }) => void;
   onStartRound: () => void;
+  onClaimHost: () => void;
   onLeaveRoom: () => void;
 }
 
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   room,
   currentPlayerId,
+  serverOffsetMs,
   onToggleReady,
   onUpdateSettings,
   onStartRound,
+  onClaimHost,
   onLeaveRoom,
 }) => {
   const me = room.players.find((p) => p.id === currentPlayerId);
@@ -102,6 +107,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 animate-view-enter">
+      {/* Host Inactivity Recovery Banner for Non-Hosts */}
+      <HostClaimBanner
+        room={room}
+        currentPlayerId={currentPlayerId}
+        serverOffsetMs={serverOffsetMs}
+        onClaimHost={onClaimHost}
+      />
+
       {/* Room Invite Ticket Header */}
       <section className="ticket-surface rounded-3xl p-5 sm:p-6 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div>
@@ -226,23 +239,32 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             <span aria-hidden="true">·</span>
                           </>
                         )}
-                        <span
-                          className={`inline-flex items-center gap-1 font-medium ${
-                            p.isOnline ? 'text-emerald-700' : 'text-slate-400'
-                          }`}
-                        >
-                          {p.isOnline ? (
-                            <>
-                              <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-                              متصل
-                            </>
-                          ) : (
-                            <>
-                              <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
-                              غير متصل
-                            </>
-                          )}
-                        </span>
+                        {(() => {
+                          const isIdleHost =
+                            p.isHost &&
+                            !isMe &&
+                            Date.now() + serverOffsetMs - (p.lastSeenAt || 0) >= 65_000;
+                          const appearsOnline = p.isOnline && !isIdleHost;
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 font-medium ${
+                                appearsOnline ? 'text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {appearsOnline ? (
+                                <>
+                                  <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+                                  متصل
+                                </>
+                              ) : (
+                                <>
+                                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {p.isOnline ? 'غير نشط' : 'غير متصل'}
+                                </>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -275,7 +297,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </h2>
             <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-              مدة الجولة: <span className="font-mono-num text-[#0F1D36]">200</span> ثانية
+              مدة الجولة: <span className="font-mono-num text-[#0F1D36]">{room.settings.roundDurationSec || 150}</span> ثانية
             </span>
           </div>
 

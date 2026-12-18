@@ -52,10 +52,11 @@ test('firestore.rules exists and enforces all Eight Pillars invariants', () => {
   // 9. Master gate parent check on subcollection
   assert.match(rules, /get\(\/databases\/\$\(database\)\/documents\/rooms\/\$\(roomCode\)\)/);
 
-  // 10. LiveRooms collection security invariants
+  // 10. LiveRooms collection security invariants (supports Google & Guest Anonymous auth + host claim guard)
   assert.ok(blueprint.firestore['/liveRooms/{roomCode}']);
   assert.match(rules, /match \/liveRooms\/\{roomCode\}/);
   assert.match(rules, /isValidLiveRoom\(incoming\(\), roomCode\)/);
   assert.match(rules, /allow list: if isSignedIn\(\) && request\.auth\.uid in resource\.data\.memberUids;/);
-  assert.match(rules, /allow delete: if isVerifiedUser\(\)\s*&& isValidRoomCode\(roomCode\)\s*&& existing\(\)\.hostUid == request\.auth\.uid;/);
+  assert.match(rules, /request\.time > existing\(\)\.updatedAt \+ duration\.value\(55, 's'\)/);
+  assert.match(rules, /allow delete: if isSignedIn\(\)\s*&& isValidRoomCode\(roomCode\)\s*&& existing\(\)\.hostUid == request\.auth\.uid;/);
 });
