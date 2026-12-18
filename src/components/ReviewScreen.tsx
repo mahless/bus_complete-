@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -7,19 +7,24 @@ import {
   Copy,
   Crown,
   Gavel,
+  RefreshCw,
   ThumbsDown,
   ThumbsUp,
   XCircle,
 } from 'lucide-react';
+import { normalizeArabicAnswer, sanitizeAnswerText } from '../engine/arabic.ts';
 import { findMatchingAnswerGroups } from '../engine/scoring.ts';
 import type { PublicRoomState } from '../engine/types.ts';
 import { getVotingProgress, makeAnswerKey } from '../engine/voting.ts';
+import { loadRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
 import { PlayerAvatar } from './Avatars.tsx';
 
 interface ReviewScreenProps {
   room: PublicRoomState;
   currentPlayerId: string;
+  isSyncingOwnAnswers?: boolean;
+  onRetrySyncAnswers?: () => Promise<boolean>;
   onCastVote: (answerKey: string, approve: boolean) => void;
   onFinalizeVoting: () => void;
 }
@@ -27,17 +32,51 @@ interface ReviewScreenProps {
 export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   room,
   currentPlayerId,
+  isSyncingOwnAnswers = false,
+  onRetrySyncAnswers,
   onCastVote,
   onFinalizeVoting,
 }) => {
   const round = room.currentRound;
   const isHost = room.hostId === currentPlayerId;
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [retryingManual, setRetryingManual] = useState(false);
+  const [settlingAnswers, setSettlingAnswers] = useState(false);
+
+  // Brief 2.5s settling notice right after lock so Host sees late-arriving answers on slow mobile networks
+  useEffect(() => {
+    if (!round?.lockedAt) {
+      setSettlingAnswers(false);
+      return;
+    }
+    const remaining = Math.max(0, round.lockedAt + 2500 - Date.now());
+    if (remaining <= 0) {
+      setSettlingAnswers(false);
+      return;
+    }
+    setSettlingAnswers(true);
+    const timer = setTimeout(() => setSettlingAnswers(false), remaining);
+    return () => clearTimeout(timer);
+  }, [round?.roundNumber, round?.lockedAt]);
 
   const playerById = useMemo(
     () => new Map(room.players.map((p) => [p.id, p])),
     [room.players],
   );
+
+  const missingOwnLocalAnswers = useMemo(() => {
+    if (!round) return false;
+    const localDrafts = loadRoundDrafts(room.code, round.roundNumber);
+    for (const cat of room.settings.categories) {
+      const localNorm = normalizeArabicAnswer(sanitizeAnswerText(localDrafts[cat.id] ?? ''));
+      if (!localNorm) continue;
+      const remoteEntry = round.answers[makeAnswerKey(currentPlayerId, cat.id)];
+      if (!remoteEntry || remoteEntry.isEmpty || remoteEntry.normalizedText !== localNorm) {
+        return true;
+      }
+    }
+    return false;
+  }, [room.code, room.settings.categories, round, currentPlayerId]);
 
   if (!round) return null;
 
@@ -56,8 +95,50 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     onCastVote(answerKey, approve);
   };
 
+  const handleManualRetry = async () => {
+    if (!onRetrySyncAnswers || retryingManual) return;
+    setRetryingManual(true);
+    try {
+      await onRetrySyncAnswers();
+    } finally {
+      setRetryingManual(false);
+    }
+  };
+
+  const syncingNow = isSyncingOwnAnswers || retryingManual;
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 py-5 sm:py-8 animate-view-enter">
+      {/* Answer Sync Status / Unstable Network Recovery Banner */}
+      {(syncingNow || missingOwnLocalAnswers) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-[#0F1D36]">
+            <RefreshCw
+              className={`w-4 h-4 text-amber-700 shrink-0 ${syncingNow ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>
+              {syncingNow
+                ? 'جارٍ مزامنة إجاباتك مع المضيف...'
+                : 'بعض إجاباتك لم تصل بعد بسبب ضعف الشبكة — اضغط لإعادة إرسالها الآن.'}
+            </span>
+          </div>
+          {!syncingNow && onRetrySyncAnswers && (
+            <button
+              type="button"
+              onClick={() => void handleManualRetry()}
+              className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] text-xs font-extrabold whitespace-nowrap btn-tactile"
+            >
+              إعادة إرسال إجاباتي
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Review Summary Banner */}
       <section className="ticket-surface rounded-3xl p-5 sm:p-6 mb-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -97,10 +178,18 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         <div className="mt-4 pt-3.5 ticket-divider flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
           <Crown className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           {isHost ? (
-            <p>
-              أنت مضيف الغرفة: اعتمد الإجابات الصحيحة أو ارفض غير الصحيحة لكل اللاعبين (يمكنك تعديل
-              اختيارك في أي وقت)، ثم اضغط «اعتماد النتائج واحتساب النقاط».
-            </p>
+            <div className="space-y-1">
+              <p>
+                أنت مضيف الغرفة: اعتمد الإجابات الصحيحة أو ارفض غير الصحيحة لكل اللاعبين (يمكنك
+                تعديل اختيارك في أي وقت)، ثم اضغط «اعتماد النتائج واحتساب النقاط».
+              </p>
+              {settlingAnswers && (
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>جارٍ استلام آخر إجابات اللاعبين عبر الشبكة...</span>
+                </p>
+              )}
+            </div>
           ) : (
             <p>
               المضيف <strong className="text-[#0F1D36]">«{hostPlayer?.name ?? 'المضيف'}»</strong>{' '}

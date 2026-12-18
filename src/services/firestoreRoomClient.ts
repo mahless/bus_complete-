@@ -37,12 +37,63 @@ import {
 } from '../engine/voting.ts';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import type { ConnectionState } from './realtimeClient.ts';
+import { loadRoundDrafts } from './sessionStorage.ts';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FIXED_ROUND_DURATION_SEC = 200;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10;
 const MAX_PLAYERS_PER_ROOM = 16;
+
+const TRANSIENT_FIRESTORE_CODES = new Set([
+  'aborted',
+  'unavailable',
+  'deadline-exceeded',
+  'failed-precondition',
+  'resource-exhausted',
+  'internal',
+  'unknown',
+]);
+
+function isTransientFirestoreError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '').toLowerCase() : '';
+  if (TRANSIENT_FIRESTORE_CODES.has(code)) return true;
+  const msg = 'message' in error ? String((error as { message?: unknown }).message ?? '').toLowerCase() : '';
+  return (
+    msg.includes('aborted') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('offline') ||
+    msg.includes('contention') ||
+    msg.includes('deadline') ||
+    msg.includes('failed-precondition')
+  );
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function mergeDraftMaps(
+  primary: Record<string, string>,
+  fallback: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  const keys = new Set([...Object.keys(fallback), ...Object.keys(primary)]);
+  for (const key of keys) {
+    const pVal = (primary[key] ?? '').trim();
+    const fVal = (fallback[key] ?? '').trim();
+    if (pVal.length > 0 && fVal.length > 0) {
+      merged[key] = pVal.length >= fVal.length ? primary[key] : fallback[key];
+    } else if (pVal.length > 0) {
+      merged[key] = primary[key];
+    } else if (fVal.length > 0) {
+      merged[key] = fallback[key];
+    }
+  }
+  return merged;
+}
 
 type StoredRoomState = Omit<PublicRoomState, 'serverNow'>;
 
@@ -74,6 +125,7 @@ export interface FirestoreRoomCallbacks {
   onRoomLeft: () => void;
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: ConnectionState) => void;
+  onAnswerSyncState?: (syncing: boolean) => void;
 }
 
 function generateRoomCode(): string {
@@ -114,13 +166,29 @@ function mergePlayerAnswersIntoRound(
   categories: Category[],
   playerId: string,
   answersByCategory: Record<string, string>,
-): void {
+  preserveExistingNonEmpty = false,
+): boolean {
   const now = Date.now();
+  let changed = false;
   for (const cat of categories) {
     if (!(cat.id in answersByCategory)) continue;
     const rawText = sanitizeAnswerText(answersByCategory[cat.id] ?? '');
     const normalizedText = normalizeArabicAnswer(rawText);
     const key = makeAnswerKey(playerId, cat.id);
+    const existing = round.answers[key];
+
+    if (preserveExistingNonEmpty && !normalizedText && existing && !existing.isEmpty) {
+      continue;
+    }
+    if (
+      existing &&
+      existing.rawText === rawText &&
+      existing.normalizedText === normalizedText &&
+      existing.isEmpty === !normalizedText
+    ) {
+      continue;
+    }
+
     const entry: AnswerEntry = {
       playerId,
       categoryId: cat.id,
@@ -131,7 +199,9 @@ function mergePlayerAnswersIntoRound(
       updatedAt: now,
     };
     round.answers[key] = entry;
+    changed = true;
   }
+  return changed;
 }
 
 function finalizeRoundScoreInPlace(state: StoredRoomState): void {
@@ -169,9 +239,14 @@ export class FirestoreRoomClient {
   private activeUid: string | null = null;
   private connectionId = 0;
   private bufferedDrafts: Record<string, string> = {};
+  private bufferedRoundNumber = -1;
   private submittedRoundNumber = -1;
+  private inFlightFlushRound = -1;
+  private flushAttemptsByRound = new Map<number, number>();
   private notifiedLockedRound = -1;
+  private lastRoomState: StoredRoomState | null = null;
   private roundTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  private networkCleanup: (() => void) | null = null;
 
   constructor(callbacks: FirestoreRoomCallbacks) {
     this.callbacks = callbacks;
@@ -370,9 +445,34 @@ export class FirestoreRoomClient {
     this.activeRoomCode = normalizeCode(roomCode);
     this.activeUid = uid;
     this.bufferedDrafts = {};
+    this.bufferedRoundNumber = -1;
     this.submittedRoundNumber = -1;
+    this.inFlightFlushRound = -1;
+    this.flushAttemptsByRound.clear();
     this.notifiedLockedRound = -1;
+    this.lastRoomState = null;
     this.callbacks.onConnectionChange('connecting');
+    this.callbacks.onAnswerSyncState?.(false);
+
+    // Automatically recover and flush pending answers when mobile regains signal or wakes from background
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const handleRecovery = () => {
+        if (this.connectionId !== currentConnId) return;
+        if (document.visibilityState === 'hidden') return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+        const latest = this.lastRoomState;
+        if (latest && latest.phase === 'reviewing' && latest.currentRound) {
+          this.flushAttemptsByRound.delete(latest.currentRound.roundNumber);
+          this.ensureAnswersFlushedForReview(latest, uid);
+        }
+      };
+      window.addEventListener('online', handleRecovery);
+      document.addEventListener('visibilitychange', handleRecovery);
+      this.networkCleanup = () => {
+        window.removeEventListener('online', handleRecovery);
+        document.removeEventListener('visibilitychange', handleRecovery);
+      };
+    }
 
     const ref = doc(db, 'liveRooms', this.activeRoomCode);
     this.unsub = onSnapshot(
@@ -396,18 +496,31 @@ export class FirestoreRoomClient {
         const state = parseState(docData);
         if (!state) return;
 
+        this.lastRoomState = state;
         this.callbacks.onConnectionChange('connected');
         const publicRoom = toPublicState(state);
         this.callbacks.onRoomState(publicRoom, 0);
 
-        // Manage local round timeout trigger during active playing phase
+        // Isolate drafts per round & manage clock-skew-safe local round timeout during playing phase
         if (state.phase === 'playing' && state.currentRound?.status === 'playing') {
-          this.armLocalRoundTimeout(state.currentRound.roundNumber, state.currentRound.endsAt);
+          const roundNum = state.currentRound.roundNumber;
+          if (this.bufferedRoundNumber !== roundNum) {
+            this.bufferedDrafts = loadRoundDrafts(state.code, roundNum);
+            this.bufferedRoundNumber = roundNum;
+            this.submittedRoundNumber = -1;
+            this.flushAttemptsByRound.delete(roundNum);
+          }
+          this.callbacks.onAnswerSyncState?.(false);
+          this.armLocalRoundTimeout(
+            roundNum,
+            state.currentRound.endsAt,
+            state.hostId === uid,
+          );
         } else {
           this.clearLocalRoundTimeout();
         }
 
-        // Notify once when round locks & flush this player's buffered answers into Firestore
+        // Notify once when round locks & guarantee this player's typed answers arrive in Firestore
         if (state.phase === 'reviewing' && state.currentRound) {
           const round = state.currentRound;
           if (this.notifiedLockedRound !== round.roundNumber) {
@@ -423,14 +536,9 @@ export class FirestoreRoomClient {
             });
           }
 
-          if (
-            this.submittedRoundNumber !== round.roundNumber &&
-            Object.keys(this.bufferedDrafts).length > 0
-          ) {
-            this.submittedRoundNumber = round.roundNumber;
-            const draftsCopy = { ...this.bufferedDrafts };
-            void this.flushFinalAnswersOnLock(round.roundNumber, draftsCopy);
-          }
+          this.ensureAnswersFlushedForReview(state, uid);
+        } else if (state.phase !== 'playing') {
+          this.callbacks.onAnswerSyncState?.(false);
         }
       },
       (error) => {
@@ -445,10 +553,17 @@ export class FirestoreRoomClient {
     this.connectionId += 1;
     this.unsub?.();
     this.unsub = null;
+    this.networkCleanup?.();
+    this.networkCleanup = null;
     this.clearLocalRoundTimeout();
     this.activeRoomCode = null;
     this.activeUid = null;
     this.bufferedDrafts = {};
+    this.bufferedRoundNumber = -1;
+    this.inFlightFlushRound = -1;
+    this.flushAttemptsByRound.clear();
+    this.lastRoomState = null;
+    this.callbacks.onAnswerSyncState?.(false);
     this.callbacks.onConnectionChange('disconnected');
   }
 
@@ -459,62 +574,177 @@ export class FirestoreRoomClient {
     }
   }
 
-  private armLocalRoundTimeout(roundNumber: number, endsAt: number): void {
+  private armLocalRoundTimeout(roundNumber: number, endsAt: number, isHost: boolean): void {
     this.clearLocalRoundTimeout();
     const remainingMs = Math.max(0, endsAt - Date.now());
+    // Host locks immediately at timeout; guests wait a 4.5s fallback grace to avoid premature lock from skewed phone clocks
+    const graceMs = isHost ? 150 : 4500;
     this.roundTimeoutTimer = setTimeout(() => {
       this.roundTimeoutTimer = null;
-      void this.lockRound(roundNumber, 'timeout', this.bufferedDrafts);
-    }, remainingMs + 150);
+      const drafts = this.collectDraftsForRound(roundNumber);
+      void this.lockRound(roundNumber, 'timeout', drafts);
+    }, remainingMs + graceMs);
+  }
+
+  private collectDraftsForRound(
+    roundNumber: number,
+    extraDrafts?: Record<string, string>,
+  ): Record<string, string> {
+    const code = this.activeRoomCode;
+    const stored = code ? loadRoundDrafts(code, roundNumber) : {};
+    const mem = this.bufferedRoundNumber === roundNumber ? this.bufferedDrafts : {};
+    const merged = mergeDraftMaps(mem, stored);
+    return extraDrafts ? mergeDraftMaps(extraDrafts, merged) : merged;
+  }
+
+  private hasMissingNonEmptyAnswers(
+    state: StoredRoomState,
+    uid: string,
+    drafts: Record<string, string>,
+  ): boolean {
+    const round = state.currentRound;
+    if (!round) return false;
+    for (const cat of state.settings.categories) {
+      const localVal = sanitizeAnswerText(drafts[cat.id] ?? '');
+      const localNorm = normalizeArabicAnswer(localVal);
+      if (!localNorm) continue;
+      const remoteEntry = round.answers[makeAnswerKey(uid, cat.id)];
+      if (!remoteEntry || remoteEntry.isEmpty || remoteEntry.normalizedText !== localNorm) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private ensureAnswersFlushedForReview(state: StoredRoomState, uid: string): void {
+    const round = state.currentRound;
+    if (!round || round.status !== 'reviewing' || round.votingClosed) return;
+
+    const effectiveDrafts = this.collectDraftsForRound(round.roundNumber);
+    const needsSync = this.hasMissingNonEmptyAnswers(state, uid, effectiveDrafts);
+
+    if (!needsSync) {
+      this.submittedRoundNumber = round.roundNumber;
+      if (this.inFlightFlushRound !== round.roundNumber) {
+        this.callbacks.onAnswerSyncState?.(false);
+      }
+      return;
+    }
+
+    if (this.inFlightFlushRound === round.roundNumber) return;
+
+    const attempts = this.flushAttemptsByRound.get(round.roundNumber) ?? 0;
+    if (attempts >= 4) {
+      this.callbacks.onAnswerSyncState?.(false);
+      return;
+    }
+
+    this.flushAttemptsByRound.set(round.roundNumber, attempts + 1);
+    void this.flushFinalAnswersOnLock(round.roundNumber, effectiveDrafts);
   }
 
   private async mutateRoom(
-    updater: (state: StoredRoomState, uid: string) => void | string,
-  ): Promise<void> {
-    if (!this.activeRoomCode || !this.activeUid) return;
+    updater: (state: StoredRoomState, uid: string) => void | string | 'NOOP',
+    maxRetries = 5,
+  ): Promise<boolean> {
+    if (!this.activeRoomCode || !this.activeUid) return false;
     const code = this.activeRoomCode;
     const uid = this.activeUid;
+    const connId = this.connectionId;
     const ref = doc(db, 'liveRooms', code);
 
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        const docData = snap.data() as LiveRoomDoc;
-        const state = parseState(docData);
-        if (!state) return;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (this.connectionId !== connId || this.activeRoomCode !== code) return false;
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const docData = snap.data() as LiveRoomDoc;
+          const state = parseState(docData);
+          if (!state) return;
 
-        const errMsg = updater(state, uid);
-        if (typeof errMsg === 'string') {
-          throw new Error(`USER_ERR:${errMsg}`);
-        }
+          const result = updater(state, uid);
+          if (result === 'NOOP') return;
+          if (typeof result === 'string') {
+            throw new Error(`USER_ERR:${result}`);
+          }
 
-        state.updatedAt = Date.now();
-        tx.update(ref, {
-          phase: state.phase,
-          stateJson: JSON.stringify(state),
-          updatedAt: serverTimestamp(),
+          state.updatedAt = Date.now();
+          tx.update(ref, {
+            phase: state.phase,
+            stateJson: JSON.stringify(state),
+            updatedAt: serverTimestamp(),
+          });
         });
-      });
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : '';
-      if (msg.startsWith('USER_ERR:')) {
-        this.callbacks.onError('ACTION_REJECTED', msg.slice('USER_ERR:'.length));
-        return;
+        return true;
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : '';
+        if (msg.startsWith('USER_ERR:')) {
+          this.callbacks.onError('ACTION_REJECTED', msg.slice('USER_ERR:'.length));
+          return false;
+        }
+        if (attempt < maxRetries && isTransientFirestoreError(error)) {
+          const backoffMs = Math.min(2400, 180 * Math.pow(1.6, attempt));
+          const jitterMs = Math.floor(Math.random() * 260);
+          await sleepMs(backoffMs + jitterMs);
+          continue;
+        }
+        console.error('Firestore room mutation failed:', error);
+        return false;
       }
-      console.error('Firestore room mutation failed:', error);
     }
+    return false;
   }
 
   private async flushFinalAnswersOnLock(
     roundNumber: number,
     drafts: Record<string, string>,
-  ): Promise<void> {
-    await this.mutateRoom((state, uid) => {
-      const round = state.currentRound;
-      if (!round || round.roundNumber !== roundNumber || round.status !== 'reviewing') return;
-      mergePlayerAnswersIntoRound(round, state.settings.categories, uid, drafts);
-    });
+  ): Promise<boolean> {
+    if (Object.keys(drafts).length === 0) return true;
+    this.inFlightFlushRound = roundNumber;
+    this.callbacks.onAnswerSyncState?.(true);
+
+    // Brief random stagger (40–220ms) when multiple players lock simultaneously to avoid transaction storms
+    await sleepMs(40 + Math.floor(Math.random() * 180));
+
+    try {
+      const ok = await this.mutateRoom(
+        (state, uid) => {
+          const round = state.currentRound;
+          if (!round || round.roundNumber !== roundNumber || round.status !== 'reviewing' || round.votingClosed) {
+            return 'NOOP';
+          }
+          const changed = mergePlayerAnswersIntoRound(
+            round,
+            state.settings.categories,
+            uid,
+            drafts,
+            true,
+          );
+          return changed ? undefined : 'NOOP';
+        },
+        7,
+      );
+      if (ok) {
+        this.submittedRoundNumber = roundNumber;
+      }
+      return ok;
+    } finally {
+      if (this.inFlightFlushRound === roundNumber) {
+        this.inFlightFlushRound = -1;
+      }
+      this.callbacks.onAnswerSyncState?.(false);
+    }
+  }
+
+  public async retryFlushAnswers(
+    roundNumber: number,
+    extraDrafts?: Record<string, string>,
+  ): Promise<boolean> {
+    const drafts = this.collectDraftsForRound(roundNumber, extraDrafts);
+    if (Object.keys(drafts).length === 0) return true;
+    this.flushAttemptsByRound.delete(roundNumber);
+    return this.flushFinalAnswersOnLock(roundNumber, drafts);
   }
 
   private async lockRound(
@@ -524,29 +754,33 @@ export class FirestoreRoomClient {
   ): Promise<void> {
     if (!this.activeUid) return;
     const uid = this.activeUid;
-    await this.mutateRoom((state) => {
-      const round = state.currentRound;
-      if (!round || state.phase !== 'playing' || round.status !== 'playing') return;
-      if (expectedRoundNumber !== null && round.roundNumber !== expectedRoundNumber) return;
+    await this.mutateRoom(
+      (state) => {
+        const round = state.currentRound;
+        if (!round || state.phase !== 'playing' || round.status !== 'playing') return 'NOOP';
+        if (expectedRoundNumber !== null && round.roundNumber !== expectedRoundNumber) return 'NOOP';
 
-      mergePlayerAnswersIntoRound(round, state.settings.categories, uid, answers);
-      this.submittedRoundNumber = round.roundNumber;
+        const mergedAnswers = this.collectDraftsForRound(round.roundNumber, answers);
+        mergePlayerAnswersIntoRound(round, state.settings.categories, uid, mergedAnswers, true);
+        this.submittedRoundNumber = round.roundNumber;
 
-      round.status = 'reviewing';
-      round.votingClosed = false;
-      round.lockedAt = Date.now();
-      round.endReason = reason;
-      round.endedByPlayerId = reason === 'autobus_complete' ? uid : null;
-      round.roundPlayerIds = state.players.map((p) => p.id);
-      state.phase = 'reviewing';
-    });
+        round.status = 'reviewing';
+        round.votingClosed = false;
+        round.lockedAt = Date.now();
+        round.endReason = reason;
+        round.endedByPlayerId = reason === 'autobus_complete' ? uid : null;
+        round.roundPlayerIds = state.players.map((p) => p.id);
+        state.phase = 'reviewing';
+      },
+      6,
+    );
   }
 
   public toggleReady(): void {
     void this.mutateRoom((state, uid) => {
-      if (state.phase !== 'lobby') return;
+      if (state.phase !== 'lobby') return 'NOOP';
       const player = state.players.find((p) => p.id === uid);
-      if (!player) return;
+      if (!player) return 'NOOP';
       player.isReady = !player.isReady;
       player.lastSeenAt = Date.now();
     });
@@ -575,10 +809,13 @@ export class FirestoreRoomClient {
 
   public startRound(): void {
     this.bufferedDrafts = {};
+    this.bufferedRoundNumber = -1;
     this.submittedRoundNumber = -1;
+    this.inFlightFlushRound = -1;
+    this.flushAttemptsByRound.clear();
     void this.mutateRoom((state, uid) => {
       if (state.hostId !== uid) return 'المضيف فقط يمكنه بدء الجولة.';
-      if (state.phase !== 'lobby' && state.phase !== 'results') return;
+      if (state.phase !== 'lobby' && state.phase !== 'results') return 'NOOP';
 
       const nextRoundNumber = state.completedRounds.length + 1;
       if (nextRoundNumber > state.settings.totalRounds) {
@@ -630,13 +867,18 @@ export class FirestoreRoomClient {
     this.startRound();
   }
 
-  public syncAnswers(answers: Record<string, string>): void {
-    // Keep drafts buffered locally during typing to guarantee zero Firestore writes on keystrokes
+  public syncAnswers(answers: Record<string, string>, roundNumber?: number): void {
+    // Keep drafts buffered locally in memory on every keystroke with zero Firestore writes
     this.bufferedDrafts = { ...answers };
+    if (typeof roundNumber === 'number') {
+      this.bufferedRoundNumber = roundNumber;
+    } else if (this.lastRoomState?.currentRound) {
+      this.bufferedRoundNumber = this.lastRoomState.currentRound.roundNumber;
+    }
   }
 
   public triggerAutobusComplete(answers: Record<string, string>): void {
-    this.bufferedDrafts = { ...answers };
+    this.syncAnswers(answers);
     void this.lockRound(null, 'autobus_complete', answers);
   }
 
@@ -668,14 +910,17 @@ export class FirestoreRoomClient {
   public finalizeVoting(): void {
     void this.mutateRoom((state, uid) => {
       if (state.hostId !== uid) return 'المضيف فقط يمكنه اعتماد الإجابات واحتساب النقاط.';
-      if (state.phase !== 'reviewing' || state.currentRound?.status !== 'reviewing') return;
+      if (state.phase !== 'reviewing' || state.currentRound?.status !== 'reviewing') return 'NOOP';
       finalizeRoundScoreInPlace(state);
     });
   }
 
   public playAgain(): void {
     this.bufferedDrafts = {};
+    this.bufferedRoundNumber = -1;
     this.submittedRoundNumber = -1;
+    this.inFlightFlushRound = -1;
+    this.flushAttemptsByRound.clear();
     void this.mutateRoom((state, uid) => {
       if (state.hostId !== uid) return 'المضيف فقط يمكنه إعادة اللعب.';
       state.phase = 'lobby';

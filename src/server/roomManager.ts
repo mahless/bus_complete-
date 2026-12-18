@@ -685,20 +685,48 @@ export class RoomManager {
     this.broadcastRoomState(roomCode);
   }
 
-  private applyPlayerAnswers(record: PersistedRoomRecord, playerId: string, rawAnswers: Record<string, string>): void {
+  private applyPlayerAnswers(
+    record: PersistedRoomRecord,
+    playerId: string,
+    rawAnswers: Record<string, string>,
+    options?: { lateGraceMerge?: boolean },
+  ): boolean {
     const round = record.state.currentRound;
-    if (!round || round.status !== 'playing') return;
-    if (!round.roundPlayerIds.includes(playerId)) return;
-    if (!rawAnswers || typeof rawAnswers !== 'object') return;
+    if (!round) return false;
+    if (!round.roundPlayerIds.includes(playerId)) return false;
+    if (!rawAnswers || typeof rawAnswers !== 'object') return false;
+
+    const lateGraceMerge = Boolean(options?.lateGraceMerge);
+    if (!lateGraceMerge && round.status !== 'playing') return false;
+    if (lateGraceMerge && (round.status !== 'reviewing' || round.votingClosed)) return false;
 
     const validCategoryIds = new Set(record.state.settings.categories.map((c) => c.id));
     const now = Date.now();
+    let changed = false;
 
     for (const [categoryId, value] of Object.entries(rawAnswers)) {
       if (!validCategoryIds.has(categoryId)) continue;
       const key = makeAnswerKey(playerId, categoryId);
+      const existing = round.answers[key];
       const rawText = sanitizeAnswerText(value, 60);
       const normalizedText = normalizeArabicAnswer(rawText);
+
+      if (lateGraceMerge) {
+        // Never overwrite an answer the host has already voted on or erase a non-empty answer with empty text
+        if (round.votes[key] && Object.keys(round.votes[key]).length > 0) continue;
+        if (!normalizedText) continue;
+        if (existing && !existing.isEmpty && existing.normalizedText === normalizedText) continue;
+      }
+
+      if (
+        existing &&
+        existing.rawText === rawText &&
+        existing.normalizedText === normalizedText &&
+        existing.isEmpty === (normalizedText.length === 0)
+      ) {
+        continue;
+      }
+
       round.answers[key] = {
         playerId,
         categoryId,
@@ -708,7 +736,9 @@ export class RoomManager {
         startsWithLetter: doesAnswerStartWithLetter(rawText, round.letter),
         updatedAt: now,
       };
+      changed = true;
     }
+    return changed;
   }
 
   public handleSyncAnswers(ws: WebSocket, rawAnswers: Record<string, string>): void {
@@ -716,14 +746,32 @@ export class RoomManager {
     if (!ctx) return;
     const { binding, record, player } = ctx;
     const round = record.state.currentRound;
+    if (!round) return;
 
-    // Strictly reject edits once round is locked!
-    if (!round || round.status !== 'playing' || Date.now() > round.endsAt + 1500) {
+    const now = Date.now();
+
+    // Normal in-round sync
+    if (round.status === 'playing' && now <= round.endsAt + 2000) {
+      this.applyPlayerAnswers(record, player.id, rawAnswers);
+      this.persist();
       return;
     }
 
-    this.applyPlayerAnswers(record, player.id, rawAnswers);
-    this.persist();
+    // Post-lock grace window (6s) so last-second typed answers on flaky/slow mobile networks never vanish
+    if (
+      round.status === 'reviewing' &&
+      !round.votingClosed &&
+      round.lockedAt !== null &&
+      now <= round.lockedAt + 6000
+    ) {
+      const changed = this.applyPlayerAnswers(record, player.id, rawAnswers, {
+        lateGraceMerge: true,
+      });
+      if (changed) {
+        this.persist();
+        this.broadcastRoomState(binding.roomCode);
+      }
+    }
   }
 
   /**
@@ -737,7 +785,23 @@ export class RoomManager {
     const round = record.state.currentRound;
 
     if (!round || round.status !== 'playing') {
-      return; // Idempotent: round already locked by another player or timeout
+      // Even if another player beat this click by milliseconds, merge this player's final answers during the grace window
+      if (
+        round &&
+        round.status === 'reviewing' &&
+        !round.votingClosed &&
+        round.lockedAt !== null &&
+        Date.now() <= round.lockedAt + 6000
+      ) {
+        const changed = this.applyPlayerAnswers(record, player.id, finalAnswers, {
+          lateGraceMerge: true,
+        });
+        if (changed) {
+          this.persist();
+          this.broadcastRoomState(binding.roomCode);
+        }
+      }
+      return;
     }
 
     if (!round.roundPlayerIds.includes(player.id)) {
@@ -795,14 +859,6 @@ export class RoomManager {
       endedByName,
       reason,
     });
-
-    // If only 1 player is in the room (solo test/practice), auto-score immediately or let them review and click finalize
-    const hasNonEmptyAnswers = Object.values(round.answers).some((a) => !a.isEmpty);
-    if (!hasNonEmptyAnswers) {
-      // Every answer is empty -> skip voting straight to 0-point results!
-      this.finalizeVotingAndScoreInternal(roomCode);
-      return;
-    }
 
     this.persist();
     this.broadcastRoomState(roomCode);

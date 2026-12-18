@@ -8,6 +8,8 @@ import type {
   SessionCredentials,
 } from '../engine/types.ts';
 
+import { loadRoundDrafts } from './sessionStorage.ts';
+
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
 export interface RealtimeListeners {
@@ -24,9 +26,9 @@ export interface RealtimeListeners {
 
 /**
  * Dedicated Realtime Synchronization client over WebSockets with:
- * - Automatic exponential-backoff reconnect
+ * - Automatic jittered exponential-backoff reconnect + instant online/visibility recovery
+ * - Pending answer buffer flushed automatically on reconnect and right on round lock
  * - Server clock offset estimation (server-authoritative timer sync)
- * - Clean subscribe/unsubscribe lifecycle
  */
 export class RealtimeClient {
   private ws: WebSocket | null = null;
@@ -34,9 +36,15 @@ export class RealtimeClient {
   private listeners: RealtimeListeners;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private networkCleanup: (() => void) | null = null;
   private reconnectAttempt = 0;
   private closedManually = false;
   private serverOffsetMs = 0;
+  private latestDrafts: Record<string, string> = {};
+  private latestDraftRound = -1;
+  private pendingAnswerSync: Record<string, string> | null = null;
+  private lastKnownPhase: PublicRoomState['phase'] | null = null;
+  private lastKnownRound = -1;
 
   constructor(listeners: RealtimeListeners) {
     this.listeners = listeners;
@@ -46,12 +54,20 @@ export class RealtimeClient {
     this.creds = creds;
     this.closedManually = false;
     this.reconnectAttempt = 0;
+    this.pendingAnswerSync = null;
+    this.attachNetworkRecovery();
     this.openSocket();
   }
 
   public disconnect(): void {
     this.closedManually = true;
     this.creds = null;
+    this.pendingAnswerSync = null;
+    this.latestDrafts = {};
+    this.latestDraftRound = -1;
+    this.lastKnownPhase = null;
+    this.lastKnownRound = -1;
+    this.detachNetworkRecovery();
     this.clearTimers();
     if (this.ws) {
       try {
@@ -62,6 +78,42 @@ export class RealtimeClient {
       this.ws = null;
     }
     this.listeners.onConnectionChange('disconnected');
+  }
+
+  private attachNetworkRecovery(): void {
+    this.detachNetworkRecovery();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const handleRecover = () => {
+      if (this.closedManually || !this.creds) return;
+      if (document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+        this.reconnectAttempt = 0;
+        this.openSocket();
+      } else if (this.ws.readyState === WebSocket.OPEN) {
+        this.send({ type: 'ping', clientTime: Date.now() });
+        if (this.pendingAnswerSync) {
+          const payload = this.pendingAnswerSync;
+          if (this.send({ type: 'round:sync_answers', answers: payload })) {
+            this.pendingAnswerSync = null;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('online', handleRecover);
+    document.addEventListener('visibilitychange', handleRecover);
+    this.networkCleanup = () => {
+      window.removeEventListener('online', handleRecover);
+      document.removeEventListener('visibilitychange', handleRecover);
+    };
+  }
+
+  private detachNetworkRecovery(): void {
+    this.networkCleanup?.();
+    this.networkCleanup = null;
   }
 
   private clearTimers(): void {
@@ -78,6 +130,21 @@ export class RealtimeClient {
   private buildWsUrl(): string {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws`;
+  }
+
+  private flushLatestDraftsForRound(roundNumber: number): void {
+    const roomCode = this.creds?.roomCode;
+    const stored = roomCode && roundNumber > 0 ? loadRoundDrafts(roomCode, roundNumber) : {};
+    const mem = this.latestDraftRound === roundNumber ? this.latestDrafts : {};
+    const merged: Record<string, string> = { ...stored };
+    for (const [k, v] of Object.entries(mem)) {
+      if (v.trim().length >= (merged[k] ?? '').trim().length) {
+        merged[k] = v;
+      }
+    }
+    if (Object.values(merged).some((v) => v.trim().length > 0)) {
+      this.syncAnswers(merged, roundNumber);
+    }
   }
 
   private openSocket(): void {
@@ -111,6 +178,19 @@ export class RealtimeClient {
         playerId: this.creds.playerId,
         sessionToken: this.creds.sessionToken,
       });
+
+      // Immediately flush any answers typed during a transient disconnect
+      if (this.pendingAnswerSync) {
+        const payload = this.pendingAnswerSync;
+        this.pendingAnswerSync = null;
+        this.send({ type: 'round:sync_answers', answers: payload });
+      } else if (
+        (this.lastKnownPhase === 'playing' || this.lastKnownPhase === 'reviewing') &&
+        this.lastKnownRound > 0
+      ) {
+        this.flushLatestDraftsForRound(this.lastKnownRound);
+      }
+
       this.send({ type: 'ping', clientTime: Date.now() });
 
       this.pingTimer = setInterval(() => {
@@ -134,10 +214,32 @@ export class RealtimeClient {
               this.serverOffsetMs === 0
                 ? estimatedOffset
                 : Math.round(this.serverOffsetMs * 0.6 + estimatedOffset * 0.4);
+
+            const roundNum = msg.room.currentRound?.roundNumber ?? -1;
+            const prevPhase = this.lastKnownPhase;
+            this.lastKnownPhase = msg.room.phase;
+            this.lastKnownRound = roundNum;
+
+            // Reset local draft buffer when entering a fresh playing round
+            if (msg.room.phase === 'playing' && roundNum > 0 && this.latestDraftRound !== roundNum) {
+              this.latestDraftRound = roundNum;
+              this.latestDrafts = {};
+              this.pendingAnswerSync = null;
+            }
+
+            // If round just transitioned to reviewing, flush any final typed answers within the server's grace window
+            if (prevPhase === 'playing' && msg.room.phase === 'reviewing' && roundNum > 0) {
+              this.flushLatestDraftsForRound(roundNum);
+            }
+
             this.listeners.onRoomState(msg.room, this.serverOffsetMs);
             break;
           }
           case 'round:locked':
+            // Immediately push any last-millisecond local drafts before PlayScreen unmounts
+            if (this.lastKnownRound > 0) {
+              this.flushLatestDraftsForRound(this.lastKnownRound);
+            }
             this.listeners.onRoundLocked({
               endedByPlayerId: msg.endedByPlayerId,
               endedByName: msg.endedByName,
@@ -164,7 +266,8 @@ export class RealtimeClient {
         return;
       }
       this.listeners.onConnectionChange('reconnecting');
-      const delay = Math.min(10000, 800 * Math.pow(1.6, this.reconnectAttempt));
+      const jitter = Math.floor(Math.random() * 300);
+      const delay = Math.min(8000, 600 * Math.pow(1.5, this.reconnectAttempt)) + jitter;
       this.reconnectAttempt += 1;
       this.reconnectTimer = setTimeout(() => {
         this.openSocket();
@@ -195,15 +298,44 @@ export class RealtimeClient {
   }
 
   public startRound(): void {
+    this.latestDrafts = {};
+    this.pendingAnswerSync = null;
     this.send({ type: 'room:start_round' });
   }
 
-  public syncAnswers(answers: Record<string, string>): void {
-    this.send({ type: 'round:sync_answers', answers });
+  public syncAnswers(answers: Record<string, string>, roundNumber?: number): void {
+    this.latestDrafts = { ...answers };
+    if (typeof roundNumber === 'number') {
+      this.latestDraftRound = roundNumber;
+    } else if (this.lastKnownRound > 0) {
+      this.latestDraftRound = this.lastKnownRound;
+    }
+    const sent = this.send({ type: 'round:sync_answers', answers });
+    if (!sent) {
+      this.pendingAnswerSync = { ...answers };
+    } else {
+      this.pendingAnswerSync = null;
+    }
+  }
+
+  public retryFlushAnswers(
+    roundNumber: number,
+    extraDrafts?: Record<string, string>,
+  ): Promise<boolean> {
+    if (extraDrafts) {
+      this.latestDrafts = { ...this.latestDrafts, ...extraDrafts };
+      this.latestDraftRound = roundNumber;
+    }
+    this.flushLatestDraftsForRound(roundNumber);
+    return Promise.resolve(this.pendingAnswerSync === null);
   }
 
   public triggerAutobusComplete(answers: Record<string, string>): void {
-    this.send({ type: 'round:autobus_complete', answers });
+    this.latestDrafts = { ...answers };
+    const sent = this.send({ type: 'round:autobus_complete', answers });
+    if (!sent) {
+      this.pendingAnswerSync = { ...answers };
+    }
   }
 
   public castVote(answerKey: string, approve: boolean): void {
@@ -215,10 +347,14 @@ export class RealtimeClient {
   }
 
   public nextRound(): void {
+    this.latestDrafts = {};
+    this.pendingAnswerSync = null;
     this.send({ type: 'room:next_round' });
   }
 
   public playAgain(): void {
+    this.latestDrafts = {};
+    this.pendingAnswerSync = null;
     this.send({ type: 'room:play_again' });
   }
 

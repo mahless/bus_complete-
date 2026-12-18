@@ -20,6 +20,7 @@ export async function apiJson<T>(
   url: string,
   init: RequestInit = {},
   maxRetries = 2,
+  timeoutMs = 8000,
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -28,13 +29,17 @@ export async function apiJson<T>(
   };
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
       const res = await fetch(url, {
         ...init,
+        signal: init.signal ?? controller?.signal,
         credentials: 'include',
         cache: 'no-store',
         headers,
       });
+      if (timeoutId) clearTimeout(timeoutId);
 
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       const redirectedCrossOrigin =
@@ -74,6 +79,7 @@ export async function apiJson<T>(
 
       return { ok: true, status: res.status, data };
     } catch {
+      if (timeoutId) clearTimeout(timeoutId);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         return {
           ok: false,

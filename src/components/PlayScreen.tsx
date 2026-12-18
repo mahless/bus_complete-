@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, OctagonAlert, Save } from 'lucide-react';
 import { doesAnswerStartWithLetter } from '../engine/arabic.ts';
-import type { PublicRoomState } from '../engine/types.ts';
+import type { Category, PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { loadRoundDrafts, saveRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
@@ -10,19 +10,181 @@ interface PlayScreenProps {
   room: PublicRoomState;
   currentPlayerId: string;
   serverOffsetMs: number;
-  onSyncAnswers: (answers: Record<string, string>) => void;
+  /** When true (e.g. Firestore mode), syncAnswers only updates RAM with zero network writes so it runs on every keystroke. */
+  syncImmediately?: boolean;
+  onSyncAnswers: (answers: Record<string, string>, roundNumber?: number) => void;
   onTriggerAutobus: (answers: Record<string, string>) => void;
 }
+
+interface RoundTimerBadgeProps {
+  endsAt: number;
+  durationSec: number;
+  serverOffsetMs: number;
+  onExpiredChange: (expired: boolean) => void;
+}
+
+/**
+ * Isolated countdown timer component so 1-second ticks never re-render category inputs on low-end phones.
+ */
+const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
+  ({ endsAt, durationSec, serverOffsetMs, onExpiredChange }) => {
+    const [remainingSec, setRemainingSec] = useState<number>(() => {
+      const nowServer = Date.now() + serverOffsetMs;
+      return Math.max(0, Math.ceil((endsAt - nowServer) / 1000));
+    });
+
+    const lastWarnSecRef = useRef<number>(999);
+    const expiredSentRef = useRef<boolean>(false);
+
+    useEffect(() => {
+      lastWarnSecRef.current = 999;
+      expiredSentRef.current = false;
+
+      const updateTick = () => {
+        const nowServer = Date.now() + serverOffsetMs;
+        const secs = Math.max(0, Math.ceil((endsAt - nowServer) / 1000));
+        setRemainingSec((prev) => (prev === secs ? prev : secs));
+        if (secs > 0 && secs <= 10 && secs < lastWarnSecRef.current) {
+          lastWarnSecRef.current = secs;
+          soundFx.playTickWarning();
+        }
+        if (secs <= 0 && !expiredSentRef.current) {
+          expiredSentRef.current = true;
+          onExpiredChange(true);
+        }
+      };
+
+      updateTick();
+      const interval = setInterval(updateTick, 500);
+      return () => clearInterval(interval);
+    }, [endsAt, serverOffsetMs, onExpiredChange]);
+
+    const minutes = Math.floor(remainingSec / 60);
+    const seconds = remainingSec % 60;
+    const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    const progressRatio = Math.max(0, Math.min(1, remainingSec / Math.max(1, durationSec)));
+    const isUrgent = remainingSec <= 30;
+    const circumference = 2 * Math.PI * 38;
+
+    return (
+      <div className="flex flex-col items-center shrink-0">
+        <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center">
+          <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90" aria-hidden="true">
+            <circle cx="44" cy="44" r="38" fill="none" stroke="#E2E8F0" strokeWidth="7" />
+            <circle
+              cx="44"
+              cy="44"
+              r="38"
+              fill="none"
+              stroke={isUrgent ? '#DC2626' : '#1D4ED8'}
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - progressRatio)}
+            />
+          </svg>
+          <span
+            data-testid="round-timer-display"
+            className={`absolute font-mono-num text-lg sm:text-xl font-bold ${
+              isUrgent ? 'text-red-600' : 'text-[#0F1D36]'
+            }`}
+          >
+            {formattedTime}
+          </span>
+        </div>
+        <span className="text-[11px] font-bold text-slate-500 mt-0.5">
+          {isUrgent ? 'أسرع الآن!' : 'الوقت المتبقي'}
+        </span>
+      </div>
+    );
+  },
+);
+
+interface CategoryInputCardProps {
+  cat: Category;
+  index: number;
+  letter: string;
+  value: string;
+  isLocked: boolean;
+  isLast: boolean;
+  onChange: (categoryId: string, value: string) => void;
+  onBlur: () => void;
+}
+
+/**
+ * Memoized category input card so typing in one field does not re-render sibling inputs on budget mobile CPUs.
+ */
+const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
+  ({ cat, index, letter, value, isLocked, isLast, onChange, onBlur }) => {
+    const trimmed = value.trim();
+    const matchesLetter = trimmed.length > 0 && doesAnswerStartWithLetter(trimmed, letter);
+    const mismatchLetter = trimmed.length > 0 && !matchesLetter;
+
+    return (
+      <div
+        className={`ticket-surface rounded-2xl p-4 ${
+          matchesLetter
+            ? 'border-emerald-500/60 bg-emerald-50/20'
+            : mismatchLetter
+              ? 'border-amber-400 bg-amber-50/30'
+              : ''
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <label
+            htmlFor={`answer-input-${cat.id}`}
+            className="font-display text-base font-extrabold text-[#0F1D36] flex items-center gap-2"
+          >
+            <span className="font-mono-num text-xs font-bold text-slate-400">
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <span>{cat.label}</span>
+          </label>
+          {matchesLetter && (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              يبدأ بحرف {letter}
+            </span>
+          )}
+          {mismatchLetter && (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800">
+              <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              لا يبدأ بحرف {letter}
+            </span>
+          )}
+        </div>
+
+        <input
+          id={`answer-input-${cat.id}`}
+          type="text"
+          maxLength={60}
+          disabled={isLocked}
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint={isLast ? 'done' : 'next'}
+          placeholder={`اكتب ${cat.label} يبدأ بحرف ${letter}...`}
+          value={value}
+          onChange={(e) => onChange(cat.id, e.target.value)}
+          onBlur={onBlur}
+          className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+        />
+      </div>
+    );
+  },
+);
 
 export const PlayScreen: React.FC<PlayScreenProps> = ({
   room,
   currentPlayerId,
   serverOffsetMs,
+  syncImmediately = false,
   onSyncAnswers,
   onTriggerAutobus,
 }) => {
   const round = room.currentRound;
   const roundKey = round ? `${room.code}_${round.roundNumber}` : '';
+  const roundNumber = round?.roundNumber ?? 0;
 
   // Initialize local draft answers from server state merged with localStorage backup (so refresh never loses answers)
   const [answers, setAnswers] = useState<Record<string, string>>(() => {
@@ -38,18 +200,40 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     return merged;
   });
 
-  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [remainingSec, setRemainingSec] = useState<number>(() => {
-    if (!round) return 200;
-    const nowServer = Date.now() + serverOffsetMs;
-    return Math.max(0, Math.ceil((round.endsAt - nowServer) / 1000));
-  });
+  const [timerExpired, setTimerExpired] = useState(false);
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
+  const dirtyRef = useRef(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastWarnSecRef = useRef<number>(999);
+  const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSyncAnswersRef = useRef(onSyncAnswers);
+  onSyncAnswersRef.current = onSyncAnswers;
+  const roomCodeRef = useRef(room.code);
+  roomCodeRef.current = room.code;
+  const roundNumberRef = useRef(roundNumber);
+  roundNumberRef.current = roundNumber;
+
+  const flushAllNow = useCallback((forceNetwork = false) => {
+    if (storageTimerRef.current) {
+      clearTimeout(storageTimerRef.current);
+      storageTimerRef.current = null;
+    }
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    const rNum = roundNumberRef.current;
+    if (rNum <= 0) return;
+    const latest = answersRef.current;
+    if (dirtyRef.current || forceNetwork) {
+      saveRoundDrafts(roomCodeRef.current, rNum, latest);
+      onSyncAnswersRef.current(latest, rNum);
+      dirtyRef.current = false;
+    }
+  }, []);
 
   // Reset answers when round changes
   useEffect(() => {
@@ -62,79 +246,106 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       const localText = localBackup[cat.id] ?? '';
       merged[cat.id] = localText.length >= serverText.length ? localText : serverText;
     }
+    answersRef.current = merged;
     setAnswers(merged);
     setSubmitting(false);
-    // Sync any recovered local drafts immediately to the server
-    if (Object.values(merged).some((v) => v.trim().length > 0)) {
-      onSyncAnswers(merged);
+    setTimerExpired(false);
+    dirtyRef.current = false;
+
+    const hasAny = Object.values(merged).some((v) => v.trim().length > 0);
+    setHasSavedDraft(hasAny);
+    // Sync any recovered local drafts immediately to the active client
+    if (hasAny) {
+      onSyncAnswersRef.current(merged, round.roundNumber);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundKey]);
 
-  // Synchronized server-authoritative countdown ticker
+  // Flush pending answers on backgrounding, pagehide, OR unmount (crucial when another player locks the round!)
   useEffect(() => {
-    if (!round) return;
-    const updateTick = () => {
-      const nowServer = Date.now() + serverOffsetMs;
-      const secs = Math.max(0, Math.ceil((round.endsAt - nowServer) / 1000));
-      setRemainingSec(secs);
-      if (secs > 0 && secs <= 10 && secs < lastWarnSecRef.current) {
-        lastWarnSecRef.current = secs;
-        soundFx.playTickWarning();
+    const handleVisibilityOrHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAllNow(true);
       }
     };
-    updateTick();
-    const interval = setInterval(updateTick, 250);
-    return () => clearInterval(interval);
-  }, [round?.endsAt, serverOffsetMs, round]);
-
-  useEffect(() => {
-    return () => {
-      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    const handlePageHide = () => {
+      flushAllNow(true);
     };
-  }, []);
+    document.addEventListener('visibilitychange', handleVisibilityOrHide);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrHide);
+      window.removeEventListener('pagehide', handlePageHide);
+      // Always flush latest typed answers on unmount so zero characters are lost when switching to ReviewScreen
+      flushAllNow(true);
+    };
+  }, [flushAllNow]);
 
-  if (!round) return null;
+  const isLocked = !round || round.status !== 'playing' || timerExpired;
+  const isLockedRef = useRef(isLocked);
+  isLockedRef.current = isLocked;
 
-  const isLocked = round.status !== 'playing' || remainingSec <= 0;
+  const handleFieldChange = useCallback(
+    (categoryId: string, value: string) => {
+      if (isLockedRef.current) return;
+      const next = { ...answersRef.current, [categoryId]: value };
+      answersRef.current = next;
+      dirtyRef.current = true;
+      setAnswers(next);
+      setHasSavedDraft(true);
 
-  const handleFieldChange = (categoryId: string, value: string) => {
-    if (isLocked) return;
-    const next = { ...answersRef.current, [categoryId]: value };
-    setAnswers(next);
-    saveRoundDrafts(room.code, round.roundNumber, next);
+      // Debounce synchronous localStorage write (220ms) to keep typing buttery smooth on low-end phones
+      if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
+      storageTimerRef.current = setTimeout(() => {
+        storageTimerRef.current = null;
+        if (roundNumberRef.current > 0) {
+          saveRoundDrafts(roomCodeRef.current, roundNumberRef.current, answersRef.current);
+        }
+      }, 220);
 
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(() => {
-      onSyncAnswers(answersRef.current);
-      setLastSyncedAt(Date.now());
-    }, 450);
-  };
+      if (syncImmediately) {
+        // Firestore mode buffers strictly in RAM (zero network/DB writes per keystroke)
+        onSyncAnswersRef.current(next, roundNumberRef.current);
+      } else {
+        // WebSocket mode uses a crisp 250ms debounce + guaranteed flush on blur/unmount
+        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = setTimeout(() => {
+          syncTimerRef.current = null;
+          onSyncAnswersRef.current(answersRef.current, roundNumberRef.current);
+          dirtyRef.current = false;
+        }, 250);
+      }
+    },
+    [syncImmediately],
+  );
 
-  const handleBlurFlush = () => {
-    if (isLocked) return;
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
-    }
-    onSyncAnswers(answersRef.current);
-    setLastSyncedAt(Date.now());
-  };
+  const handleBlurFlush = useCallback(() => {
+    if (isLockedRef.current) return;
+    flushAllNow(false);
+  }, [flushAllNow]);
+
+  const handleExpiredChange = useCallback(
+    (expired: boolean) => {
+      setTimerExpired(expired);
+      if (expired) {
+        flushAllNow(true);
+      }
+    },
+    [flushAllNow],
+  );
 
   const filledCount = useMemo(() => {
     return room.settings.categories.filter((c) => (answers[c.id] ?? '').trim().length > 0).length;
   }, [answers, room.settings.categories]);
 
+  if (!round) return null;
+
   const totalCategories = room.settings.categories.length;
-  const minutes = Math.floor(remainingSec / 60);
-  const seconds = remainingSec % 60;
-  const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  const progressRatio = Math.max(0, Math.min(1, remainingSec / round.durationSec));
-  const isUrgent = remainingSec <= 30;
 
   const handleAutobusClick = () => {
     if (isLocked || submitting || filledCount === 0) return;
     setSubmitting(true);
+    flushAllNow(false);
     soundFx.playAutobusBuzzer();
     onTriggerAutobus(answersRef.current);
     // Reset submitting in case server rejects (e.g. empty error)
@@ -167,7 +378,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
                 أجبت على <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> من{' '}
                 <strong className="font-mono-num text-[#0F1D36]">{totalCategories}</strong>
               </span>
-              {lastSyncedAt && (
+              {hasSavedDraft && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
@@ -180,110 +391,36 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
           </div>
         </div>
 
-        {/* Visual Circular Timer */}
-        <div className="flex flex-col items-center shrink-0">
-          <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center">
-            <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90" aria-hidden="true">
-              <circle
-                cx="44"
-                cy="44"
-                r="38"
-                fill="none"
-                stroke="#E2E8F0"
-                strokeWidth="7"
-              />
-              <circle
-                cx="44"
-                cy="44"
-                r="38"
-                fill="none"
-                stroke={isUrgent ? '#DC2626' : '#1D4ED8'}
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeDasharray={2 * Math.PI * 38}
-                strokeDashoffset={2 * Math.PI * 38 * (1 - progressRatio)}
-                className="transition-[stroke-dashoffset] duration-300 ease-linear"
-              />
-            </svg>
-            <span
-              data-testid="round-timer-display"
-              className={`absolute font-mono-num text-lg sm:text-xl font-bold ${
-                isUrgent ? 'text-red-600' : 'text-[#0F1D36]'
-              }`}
-            >
-              {formattedTime}
-            </span>
-          </div>
-          <span className="text-[11px] font-bold text-slate-500 mt-0.5">
-            {isUrgent ? 'أسرع الآن!' : 'الوقت المتبقي'}
-          </span>
-        </div>
+        {/* Isolated Visual Circular Timer */}
+        <RoundTimerBadge
+          endsAt={round.endsAt}
+          durationSec={round.durationSec}
+          serverOffsetMs={serverOffsetMs}
+          onExpiredChange={handleExpiredChange}
+        />
       </section>
 
       {/* Category Answer Cards Grid */}
       <section aria-label="حقول الإجابات">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-          {room.settings.categories.map((cat, idx) => {
-            const val = answers[cat.id] ?? '';
-            const trimmed = val.trim();
-            const matchesLetter = trimmed.length > 0 && doesAnswerStartWithLetter(trimmed, round.letter);
-            const mismatchLetter = trimmed.length > 0 && !matchesLetter;
-
-            return (
-              <div
-                key={cat.id}
-                className={`ticket-surface rounded-2xl p-4 transition-colors ${
-                  matchesLetter
-                    ? 'border-emerald-500/60 bg-emerald-50/20'
-                    : mismatchLetter
-                      ? 'border-amber-400 bg-amber-50/30'
-                      : ''
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <label
-                    htmlFor={`answer-input-${cat.id}`}
-                    className="font-display text-base font-extrabold text-[#0F1D36] flex items-center gap-2"
-                  >
-                    <span className="font-mono-num text-xs font-bold text-slate-400">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <span>{cat.label}</span>
-                  </label>
-                  {matchesLetter && (
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      يبدأ بحرف {round.letter}
-                    </span>
-                  )}
-                  {mismatchLetter && (
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-800">
-                      <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      لا يبدأ بحرف {round.letter}
-                    </span>
-                  )}
-                </div>
-
-                <input
-                  id={`answer-input-${cat.id}`}
-                  type="text"
-                  maxLength={60}
-                  disabled={isLocked}
-                  autoComplete="off"
-                  placeholder={`اكتب ${cat.label} يبدأ بحرف ${round.letter}...`}
-                  value={val}
-                  onChange={(e) => handleFieldChange(cat.id, e.target.value)}
-                  onBlur={handleBlurFlush}
-                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500 transition-colors"
-                />
-              </div>
-            );
-          })}
+          {room.settings.categories.map((cat, idx) => (
+            <CategoryInputCard
+              key={cat.id}
+              cat={cat}
+              index={idx}
+              letter={round.letter}
+              value={answers[cat.id] ?? ''}
+              isLocked={isLocked}
+              isLast={idx === totalCategories - 1}
+              onChange={handleFieldChange}
+              onBlur={handleBlurFlush}
+            />
+          ))}
         </div>
       </section>
 
-      {/* Desktop Inline Buzzer & Mobile Sticky Bottom Action Bar (strictly compact <= 68px) */}
-      <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-white/95 border-t border-slate-200 sm:static sm:bg-transparent sm:border-0 sm:p-0 sm:mt-6">
+      {/* Desktop Inline Buzzer & Mobile Sticky Bottom Action Bar */}
+      <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-white border-t border-slate-200 sm:static sm:bg-transparent sm:border-0 sm:p-0 sm:mt-6">
         <div className="mx-auto max-w-5xl flex items-center justify-between gap-3">
           <div className="hidden sm:block text-sm text-slate-600">
             أول لاعب يضغط الزر يوقف الجولة فورًا ويقفل الإجابات عند الجميع.

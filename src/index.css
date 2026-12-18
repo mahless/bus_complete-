@@ -35,6 +35,12 @@
   background-color: #FFFFFF;
   border: 1.5px solid rgba(15, 29, 54, 0.14);
   box-shadow: 0 2px 0 rgba(15, 29, 54, 0.08);
+  contain: layout style;
+}
+
+button,
+input {
+  touch-action: manipulation;
 }
 
 /* Tactile primary pressable button */

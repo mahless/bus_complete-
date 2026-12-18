@@ -132,6 +132,7 @@ export default function App() {
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [deletingRoomCode, setDeletingRoomCode] = useState<string | null>(null);
+  const [syncingOwnAnswers, setSyncingOwnAnswers] = useState(false);
 
   // Read optional invite room code from URL (?room=CODE)
   const [initialRoomCode] = useState<string>(() => {
@@ -263,6 +264,9 @@ export default function App() {
     },
     onConnectionChange: (state: ConnectionState) => {
       setWsState(state);
+    },
+    onAnswerSyncState: (syncing: boolean) => {
+      setSyncingOwnAnswers(syncing);
     },
   };
 
@@ -1429,7 +1433,10 @@ export default function App() {
                 room={room}
                 currentPlayerId={activeCreds.playerId}
                 serverOffsetMs={serverOffsetMs}
-                onSyncAnswers={(answers) => getActiveClient()?.syncAnswers(answers)}
+                syncImmediately={transportRef.current === 'firestore'}
+                onSyncAnswers={(answers, roundNumber) =>
+                  getActiveClient()?.syncAnswers(answers, roundNumber)
+                }
                 onTriggerAutobus={(answers) => getActiveClient()?.triggerAutobusComplete(answers)}
               />
             )}
@@ -1438,6 +1445,20 @@ export default function App() {
               <ReviewScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
+                isSyncingOwnAnswers={syncingOwnAnswers}
+                onRetrySyncAnswers={async () => {
+                  const rNum = room.currentRound?.roundNumber;
+                  if (!rNum) return false;
+                  const client = getActiveClient();
+                  if (!client) return false;
+                  const ok = await client.retryFlushAnswers(rNum);
+                  if (ok) {
+                    showToast('تمت مزامنة إجاباتك مع المضيف بنجاح!');
+                  } else {
+                    showToast('تعذر الإرسال حاليًا، تحقق من الشبكة وحاول مجددًا.');
+                  }
+                  return ok;
+                }}
                 onCastVote={(answerKey, approve) => getActiveClient()?.castVote(answerKey, approve)}
                 onFinalizeVoting={() => getActiveClient()?.finalizeVoting()}
               />
