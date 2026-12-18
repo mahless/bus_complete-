@@ -145,8 +145,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-5">
               {/* Player Name */}
-              <div>
-                <label htmlFor="player-name-input" className="block text-sm font-bold text-[#0F1D36] mb-1.5">
+              <div className="flex items-center gap-3">
+                <label
+                  htmlFor="player-name-input"
+                  className="shrink-0 whitespace-nowrap text-sm font-bold text-[#0F1D36]"
+                >
                   اسمك في اللعبة
                 </label>
                 <input
@@ -161,7 +164,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     onProfileChange({ ...profile, name: e.target.value });
                     if (errorMessage) onClearError();
                   }}
-                  className="w-full min-h-[48px] px-4 rounded-xl border-2 border-slate-200 bg-slate-50/70 text-[#0F1D36] font-medium placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none transition-colors"
+                  className="flex-1 min-w-0 min-h-[46px] px-3.5 rounded-xl border-2 border-slate-200 bg-slate-50/70 text-sm sm:text-base text-[#0F1D36] font-medium placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none transition-colors"
                 />
               </div>
 
