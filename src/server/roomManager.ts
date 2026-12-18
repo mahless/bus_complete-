@@ -26,8 +26,8 @@ import {
   type PersistedRoomRecord,
 } from './store.ts';
 
-export const FIXED_ROUND_DURATION_SEC = 150;
-export const LETTER_DRAW_DURATION_MS = 3000;
+export const FIXED_ROUND_DURATION_SEC = 120;
+export const LETTER_DRAW_DURATION_MS = 4000;
 const HOST_INACTIVE_CLAIM_MS = 60_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10;
@@ -578,7 +578,7 @@ export class RoomManager {
       record.state.settings.categories = check.sanitized;
     }
 
-    // Round duration is fixed at 150 seconds per specification
+    // Round duration is fixed at 120 seconds per specification
     record.state.settings.roundDurationSec = FIXED_ROUND_DURATION_SEC;
     this.persist();
     this.broadcastRoomState(binding.roomCode);

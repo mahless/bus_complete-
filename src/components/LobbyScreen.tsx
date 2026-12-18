@@ -297,7 +297,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </h2>
             <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-              مدة الجولة: <span className="font-mono-num text-[#0F1D36]">{room.settings.roundDurationSec || 150}</span> ثانية
+              مدة الجولة: <span className="font-mono-num text-[#0F1D36]">{room.settings.roundDurationSec || 120}</span> ثانية
             </span>
           </div>
 

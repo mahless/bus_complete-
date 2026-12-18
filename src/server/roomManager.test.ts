@@ -92,7 +92,7 @@ test('RoomManager accepts late-arriving guest answers within post-lock grace win
   }
 });
 
-test('RoomManager enforces fixed 150s duration (+3s letter draw buffer), bulk host approval, and host claim recovery', () => {
+test('RoomManager enforces fixed 120s duration (+4s letter draw buffer), bulk host approval, and host claim recovery', () => {
   const manager = new RoomManager();
   const created = manager.createRoom({
     playerName: 'المضيف',
@@ -101,7 +101,7 @@ test('RoomManager enforces fixed 150s duration (+3s letter draw buffer), bulk ho
   });
   assert.equal(created.ok, true);
   if (!created.ok) return;
-  assert.equal(created.room.settings.roundDurationSec, 150);
+  assert.equal(created.room.settings.roundDurationSec, 120);
 
   const joined = manager.joinRoom({
     code: created.room.code,
@@ -116,7 +116,7 @@ test('RoomManager enforces fixed 150s duration (+3s letter draw buffer), bulk ho
   manager.subscribeSocket(hostSock.ws, created.room.code, created.playerId, created.sessionToken);
   manager.subscribeSocket(guestSock.ws, created.room.code, joined.playerId, joined.sessionToken);
 
-  // Start round and check 150s + 3s letter draw buffer
+  // Start round and check 120s + 4s letter draw buffer
   manager.handleStartRound(hostSock.ws);
   const startedState = manager.reconnectPlayer({
     code: created.room.code,
@@ -127,8 +127,8 @@ test('RoomManager enforces fixed 150s duration (+3s letter draw buffer), bulk ho
   if (!startedState.ok || !startedState.room.currentRound) return;
 
   const round = startedState.room.currentRound;
-  assert.equal(round.durationSec, 150);
-  assert.equal(round.endsAt - round.startedAt, 153_000);
+  assert.equal(round.durationSec, 120);
+  assert.equal(round.endsAt - round.startedAt, 124_000);
 
   const cat0 = created.room.settings.categories[0].id;
   const cat1 = created.room.settings.categories[1].id;

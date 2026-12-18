@@ -244,7 +244,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
               {round.endReason === 'autobus_complete' && endedByPlayer
                 ? `أوقف «${endedByPlayer.name}» الجولة بضغط أوتوبيس كومبليت`
-                : `انتهى مؤقت ${round.durationSec || 150} ثانية وتم إغلاق جميع الإجابات تلقائيًا`}
+                : `انتهى مؤقت ${round.durationSec || 120} ثانية وتم إغلاق جميع الإجابات تلقائيًا`}
               {' · '}
               الإجابات المراجعة:{' '}
               <strong className="font-mono-num text-[#1D4ED8]">

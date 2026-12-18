@@ -6,9 +6,9 @@ import { makeAnswerKey } from '../engine/voting.ts';
 import { loadRoundDrafts, saveRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
 
-const LETTER_DRAW_DURATION_MS = 3000;
-const LETTER_REVEAL_HOLD_MS = 650;
-const DRAW_STEP_COUNT = 14;
+const LETTER_DRAW_DURATION_MS = 4000;
+const LETTER_REVEAL_HOLD_MS = 800;
+const DRAW_STEP_COUNT = 16;
 
 interface PlayScreenProps {
   room: PublicRoomState;
@@ -33,7 +33,7 @@ interface RoundTimerBadgeProps {
  */
 const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
   ({ endsAt, durationSec, serverOffsetMs, onExpiredChange }) => {
-    const safeDuration = Math.max(1, durationSec || 150);
+    const safeDuration = Math.max(1, durationSec || 120);
 
     const [remainingSec, setRemainingSec] = useState<number>(() => {
       const nowServer = Date.now() + serverOffsetMs;
@@ -601,8 +601,8 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
 
           <p className="mt-4 text-xs sm:text-sm font-bold text-slate-600">
             {isRevealed
-              ? `ابدأ الكتابة الآن! لديك ${round.durationSec || 150} ثانية لملء ${totalCategories} تصنيفات.`
-              : `ستبدأ الجولة فور توقف القرعة (مدة الجولة ${round.durationSec || 150} ثانية).`}
+              ? `ابدأ الكتابة الآن! لديك ${round.durationSec || 120} ثانية لملء ${totalCategories} تصنيفات.`
+              : `ستبدأ الجولة فور توقف القرعة (مدة الجولة ${round.durationSec || 120} ثانية).`}
           </p>
         </section>
       </div>
@@ -651,7 +651,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
         {/* Isolated Visual Circular Timer */}
         <RoundTimerBadge
           endsAt={round.endsAt}
-          durationSec={round.durationSec || 150}
+          durationSec={round.durationSec || 120}
           serverOffsetMs={serverOffsetMs}
           onExpiredChange={handleExpiredChange}
         />

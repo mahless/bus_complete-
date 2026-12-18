@@ -320,7 +320,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F1D36]/95 via-[#0F1D36]/65 to-transparent pt-12 p-5 sm:p-6 text-white">
               <p className="font-display text-lg sm:text-xl font-extrabold leading-snug">
-                قرعة حرف 3 ثوانٍ · 150 ثانية للكتابة · اعتماد المضيف
+                قرعة حرف 4 ثوانٍ · 120 ثانية للكتابة · اعتماد المضيف
               </p>
               <p className="mt-1 text-xs sm:text-sm text-slate-200">
                 10 نقاط للإجابة الفريدة · 5 نقاط للإجابة المكررة · 0 للمرفوضة أو الفارغة
@@ -337,7 +337,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div>
                 <p className="font-display font-bold text-[#1D4ED8]">01. اكتب بسرعة</p>
                 <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  تبدأ قرعة سريعة لـ 3 ثوانٍ لاختيار حرف عربي موحّد، ثم عداد 150 ثانية لملء التصنيفات.
+                  تبدأ قرعة سريعة لـ 4 ثوانٍ لاختيار حرف عربي موحّد، ثم عداد 120 ثانية لملء التصنيفات.
                 </p>
               </div>
               <div>

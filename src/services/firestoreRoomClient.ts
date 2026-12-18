@@ -40,8 +40,8 @@ import type { ConnectionState } from './realtimeClient.ts';
 import { loadRoundDrafts } from './sessionStorage.ts';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const FIXED_ROUND_DURATION_SEC = 150;
-const LETTER_DRAW_DURATION_MS = 3000;
+const FIXED_ROUND_DURATION_SEC = 120;
+const LETTER_DRAW_DURATION_MS = 4000;
 const HOST_HEARTBEAT_INTERVAL_MS = 40_000;
 const MIN_ROUNDS = 1;
 const MAX_ROUNDS = 10;
