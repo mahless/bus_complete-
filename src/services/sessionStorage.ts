@@ -113,3 +113,54 @@ export function saveSoundEnabled(enabled: boolean): void {
     // Ignore
   }
 }
+
+const OWNED_WS_ROOMS_KEY = 'autobus_owned_ws_rooms_v1';
+
+export interface OwnedWsRoomToken {
+  roomCode: string;
+  playerId: string;
+  sessionToken: string;
+  savedAt: number;
+}
+
+export function loadOwnedWsRooms(): Record<string, OwnedWsRoomToken> {
+  try {
+    const raw = localStorage.getItem(OWNED_WS_ROOMS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, OwnedWsRoomToken>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveOwnedWsRoom(roomCode: string, playerId: string, sessionToken: string): void {
+  try {
+    const clean = roomCode.trim().toUpperCase();
+    const map = loadOwnedWsRooms();
+    map[clean] = { roomCode: clean, playerId, sessionToken, savedAt: Date.now() };
+    const entries = Object.values(map)
+      .sort((a, b) => b.savedAt - a.savedAt)
+      .slice(0, 15);
+    const trimmed: Record<string, OwnedWsRoomToken> = {};
+    for (const item of entries) {
+      trimmed[item.roomCode] = item;
+    }
+    localStorage.setItem(OWNED_WS_ROOMS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore
+  }
+}
+
+export function removeOwnedWsRoom(roomCode: string): void {
+  try {
+    const clean = roomCode.trim().toUpperCase();
+    const map = loadOwnedWsRooms();
+    if (clean in map) {
+      delete map[clean];
+      localStorage.setItem(OWNED_WS_ROOMS_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // Ignore
+  }
+}

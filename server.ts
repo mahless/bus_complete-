@@ -35,9 +35,26 @@ async function startServer() {
     res.json({ history: roomManager.getHistory() });
   });
 
+  app.get('/api/rooms', (_req, res) => {
+    res.json({ rooms: roomManager.listActiveRooms() });
+  });
+
   app.get('/api/rooms/:code/status', (req, res) => {
     const summary = roomManager.getRoomSummary(req.params.code);
     res.json(summary);
+  });
+
+  app.delete('/api/rooms/:code', (req, res) => {
+    const { playerId, sessionToken } = req.body ?? {};
+    const result = roomManager.deleteRoom(req.params.code, {
+      playerId: typeof playerId === 'string' ? playerId : undefined,
+      sessionToken: typeof sessionToken === 'string' ? sessionToken : undefined,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   app.post('/api/rooms', (req, res) => {

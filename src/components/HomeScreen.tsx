@@ -101,7 +101,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               اجمع أصدقاءك في جولة سريعة من «أوتوبيس كومبليت»
             </h1>
             <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed">
-              غرف خاصة برمز دعوة، مؤقت موحّد 200 ثانية، وتصويت جماعي عادل على كل إجابة.
+              غرف خاصة برمز دعوة، مؤقت موحّد 200 ثانية، ومراجعة واعتماد الإجابات من قِبل المضيف.
             </p>
 
             {/* Mode Switcher */}
@@ -320,7 +320,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F1D36]/95 via-[#0F1D36]/65 to-transparent pt-12 p-5 sm:p-6 text-white">
               <p className="font-display text-lg sm:text-xl font-extrabold leading-snug">
-                حرف واحد للجميع · 200 ثانية · تصويت جماعي عادل
+                حرف واحد للجميع · 200 ثانية · اعتماد المضيف للإجابات
               </p>
               <p className="mt-1 text-xs sm:text-sm text-slate-200">
                 10 نقاط للإجابة الفريدة · 5 نقاط للإجابة المكررة · 0 للمرفوضة أو الفارغة
@@ -347,9 +347,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </p>
               </div>
               <div>
-                <p className="font-display font-bold text-[#059669]">03. صوّت واحصد النقاط</p>
+                <p className="font-display font-bold text-[#059669]">03. اعتماد المضيف والنقاط</p>
                 <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  راجعوا إجابات الآخرين بالأغلبية، وتُجمع النقاط تلقائيًا في لوحة الترتيب.
+                  يعتمد مضيف الغرفة الإجابات الصحيحة لكل لاعب، وتُجمع النقاط تلقائيًا في لوحة الترتيب.
                 </p>
               </div>
             </div>

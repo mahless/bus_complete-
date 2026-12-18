@@ -186,11 +186,11 @@ function buildSampleRound(): { round: RoundState; players: Player[] } {
       },
     },
     votes: {
-      [k1Boy]: { p2: true, p3: true },
-      [k2Boy]: { p1: true, p3: true },
-      [k3Boy]: { p1: true, p2: true },
-      [k1Animal]: { p2: false, p3: false },
-      [k3Animal]: { p1: true, p2: false }, // 1-1 tie
+      [k1Boy]: { p1: true },
+      [k2Boy]: { p1: true },
+      [k3Boy]: { p1: true },
+      [k1Animal]: { p1: false },
+      [k3Animal]: { p1: true, p2: false }, // p2 non-host vote must be ignored; p1 host approved
     },
     scoreResult: null,
   };
@@ -198,71 +198,92 @@ function buildSampleRound(): { round: RoundState; players: Player[] } {
   return { round, players };
 }
 
-test('Voting engine blocks self-votes, duplicate votes, empty answers, and closed voting', () => {
+test('Review engine restricts approval strictly to room host, allows host toggles, and blocks empty/closed', () => {
   const { round } = buildSampleRound();
 
-  // Owner cannot vote on own answer
-  const selfVote = validateVoteAttempt({
-    round,
-    voterId: 'p1',
-    answerKey: makeAnswerKey('p1', 'cat_boy'),
-  });
-  assert.equal(selfVote.allowed, false);
-
-  // Duplicate vote is blocked
-  const dupVote = validateVoteAttempt({
+  // Non-host guest cannot approve or reject any answer
+  const guestVote = validateVoteAttempt({
     round,
     voterId: 'p2',
     answerKey: makeAnswerKey('p1', 'cat_boy'),
+    hostId: 'p1',
   });
-  assert.equal(dupVote.allowed, false);
+  assert.equal(guestVote.allowed, false);
 
-  // Empty answer cannot be voted on
+  // Host CAN review all non-empty answers including their own and toggle existing decision
+  const hostOwnToggle = validateVoteAttempt({
+    round,
+    voterId: 'p1',
+    answerKey: makeAnswerKey('p1', 'cat_boy'),
+    hostId: 'p1',
+  });
+  assert.equal(hostOwnToggle.allowed, true);
+
+  const hostGuestApprove = validateVoteAttempt({
+    round,
+    voterId: 'p1',
+    answerKey: makeAnswerKey('p2', 'cat_boy'),
+    hostId: 'p1',
+  });
+  assert.equal(hostGuestApprove.allowed, true);
+
+  // Empty answer cannot be reviewed
   const emptyVote = validateVoteAttempt({
     round,
     voterId: 'p1',
     answerKey: makeAnswerKey('p2', 'cat_animal'),
+    hostId: 'p1',
   });
   assert.equal(emptyVote.allowed, false);
 
-  // Closed voting blocks all votes
+  // Closed review blocks even the host
   round.votingClosed = true;
   const closedVote = validateVoteAttempt({
     round,
-    voterId: 'p3',
+    voterId: 'p1',
     answerKey: makeAnswerKey('p1', 'cat_boy'),
+    hostId: 'p1',
   });
   assert.equal(closedVote.allowed, false);
 });
 
-test('Voting progress and tie-breaking evaluate consistently', () => {
+test('Host review progress and host-only evaluation ignore non-host votes', () => {
   const { round } = buildSampleRound();
-  const progress = getVotingProgress(round);
-  // 5 non-empty answers * 2 eligible voters each = 10 required votes, all 10 cast
-  assert.equal(progress.requiredVotes, 10);
-  assert.equal(progress.castVotes, 10);
+  const progress = getVotingProgress(round, 'p1');
+  // 5 non-empty answers total, all 5 reviewed by host p1
+  assert.equal(progress.requiredVotes, 5);
+  assert.equal(progress.castVotes, 5);
   assert.equal(progress.isComplete, true);
 
-  const tieEval = evaluateAnswerVotes({
+  // Even though p2 voted false, host p1 approved -> approved
+  const hostEval = evaluateAnswerVotes({
     entry: round.answers[makeAnswerKey('p3', 'cat_animal')],
     roundPlayerIds: round.roundPlayerIds,
     votesForAnswer: round.votes[makeAnswerKey('p3', 'cat_animal')],
     rules: DEFAULT_SCORING_RULES,
+    hostId: 'p1',
   });
-  assert.equal(tieEval.isApproved, true);
-  assert.equal(tieEval.decidedBy, 'tie_accepted');
+  assert.equal(hostEval.isApproved, true);
+  assert.equal(hostEval.yesCount, 1);
+  assert.equal(hostEval.noCount, 0);
 });
 
-test('Scoring engine awards 10 unique, 5 normalized duplicate, and 0 rejected/empty', () => {
+test('Scoring engine awards 10 unique, 5 normalized duplicate, and 0 rejected/empty based on host decisions', () => {
   const { round, players } = buildSampleRound();
 
   // Matching groups detect أحمد and احمد as identical
   const groups = findMatchingAnswerGroups(round, 'cat_boy');
   assert.equal(groups.get(normalizeArabicAnswer('أحمد'))?.length, 2);
 
-  const result = scoreRound({ round, players, rules: DEFAULT_SCORING_RULES, scoredAt: 99999 });
+  const result = scoreRound({
+    round,
+    players,
+    rules: DEFAULT_SCORING_RULES,
+    hostId: 'p1',
+    scoredAt: 99999,
+  });
 
-  // p1: duplicate boy (5) + rejected animal (0) = 5 round pts -> 25 cumulative
+  // p1: duplicate boy (5) + host-rejected animal (0) = 5 round pts -> 25 cumulative
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p1', 'cat_boy')].points, 5);
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p1', 'cat_boy')].isDuplicate, true);
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p1', 'cat_animal')].points, 0);
@@ -271,7 +292,7 @@ test('Scoring engine awards 10 unique, 5 normalized duplicate, and 0 rejected/em
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p2', 'cat_boy')].points, 5);
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p2', 'cat_animal')].points, 0);
 
-  // p3: unique boy (10) + tie-accepted unique animal (10) = 20 round pts -> 30 cumulative (1st place!)
+  // p3: unique boy (10) + host-approved unique animal (10) = 20 round pts -> 30 cumulative (1st place!)
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p3', 'cat_boy')].points, 10);
   assert.equal(result.evaluatedAnswers[makeAnswerKey('p3', 'cat_animal')].points, 10);
 

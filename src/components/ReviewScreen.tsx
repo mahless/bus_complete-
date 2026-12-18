@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  Crown,
   Gavel,
   ThumbsDown,
   ThumbsUp,
@@ -40,8 +42,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   if (!round) return null;
 
   const endedByPlayer = round.endedByPlayerId ? playerById.get(round.endedByPlayerId) : null;
-  const onlineIds = room.players.filter((p) => p.isOnline).map((p) => p.id);
-  const progress = getVotingProgress(round, onlineIds.length >= 2 ? onlineIds : round.roundPlayerIds);
+  const hostPlayer = playerById.get(room.hostId);
+  const progress = getVotingProgress(round, room.hostId);
 
   const visibleCategories =
     selectedCategoryId === 'all'
@@ -49,6 +51,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       : room.settings.categories.filter((c) => c.id === selectedCategoryId);
 
   const handleVote = (answerKey: string, approve: boolean) => {
+    if (!isHost) return;
     soundFx.playVoteClick(approve);
     onCastVote(answerKey, approve);
   };
@@ -64,14 +67,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             </div>
             <div>
               <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36]">
-                مراجعة الإجابات والتصويت — الجولة {round.roundNumber}
+                مراجعة واعتماد الإجابات — الجولة {round.roundNumber}
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">
                 {round.endReason === 'autobus_complete' && endedByPlayer
                   ? `أوقف «${endedByPlayer.name}» الجولة بضغط أوتوبيس كومبليت`
                   : 'انتهى مؤقت 200 ثانية وتم إغلاق جميع الإجابات تلقائيًا'}
                 {' · '}
-                الأصوات المسجلة:{' '}
+                الإجابات المراجعة:{' '}
                 <strong className="font-mono-num text-[#1D4ED8]">
                   {progress.castVotes} / {progress.requiredVotes}
                 </strong>
@@ -86,15 +89,26 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               className="min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
             >
               <Gavel className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>اعتماد التصويت واحتساب النقاط</span>
+              <span>اعتماد النتائج واحتساب النقاط</span>
             </button>
           )}
         </div>
 
-        <p className="mt-4 pt-3.5 ticket-divider text-xs sm:text-sm text-slate-600 leading-relaxed">
-          صوّت على إجابات اللاعبين الآخرين فقط (لا يمكنك التصويت على إجابتك). تُقبل الإجابة بأغلبية
-          الأصوات، وفي حال التعادل تُحتسب لصالح اللاعب.
-        </p>
+        <div className="mt-4 pt-3.5 ticket-divider flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <Crown className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          {isHost ? (
+            <p>
+              أنت مضيف الغرفة: اعتمد الإجابات الصحيحة أو ارفض غير الصحيحة لكل اللاعبين (يمكنك تعديل
+              اختيارك في أي وقت)، ثم اضغط «اعتماد النتائج واحتساب النقاط».
+            </p>
+          ) : (
+            <p>
+              المضيف <strong className="text-[#0F1D36]">«{hostPlayer?.name ?? 'المضيف'}»</strong>{' '}
+              هو المسؤول فقط عن مراجعة واعتماد الإجابات الصحيحة الآن — يمكنك متابعة القرارات مباشرة
+              أدناه.
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Interactive Category Filter Bar */}
@@ -159,13 +173,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
                   const isOwnAnswer = pid === currentPlayerId;
                   const voteMap = round.votes[answerKey] ?? {};
-                  const myVote = Object.prototype.hasOwnProperty.call(voteMap, currentPlayerId)
-                    ? voteMap[currentPlayerId]
+                  const hostDecision: boolean | null = Object.prototype.hasOwnProperty.call(
+                    voteMap,
+                    room.hostId,
+                  )
+                    ? Boolean(voteMap[room.hostId])
                     : null;
-
-                  const eligibleCount = Math.max(0, round.roundPlayerIds.length - 1);
-                  const yesCount = Object.values(voteMap).filter(Boolean).length;
-                  const noCount = Object.values(voteMap).filter((v) => !v).length;
 
                   const dupGroup = entry.normalizedText
                     ? matchingGroups.get(entry.normalizedText)
@@ -220,64 +233,61 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                           >
                             {entry.isEmpty ? 'لم يكتب إجابة (0 نقطة)' : entry.rawText}
                           </p>
-
-                          {!entry.isEmpty && eligibleCount > 0 && (
-                            <p className="mt-0.5 text-xs text-slate-500 font-mono-num">
-                              قبول: {yesCount} · رفض: {noCount} (المؤهلون: {eligibleCount})
-                            </p>
-                          )}
                         </div>
                       </div>
 
-                      {/* Voting Controls */}
+                      {/* Host-Only Approval Controls / Guest Live Status */}
                       <div className="flex items-center gap-2 shrink-0">
                         {entry.isEmpty ? (
                           <span className="text-xs font-bold text-slate-400">
                             فارغة · 0 نقطة
                           </span>
-                        ) : isOwnAnswer ? (
-                          <span className="text-xs font-bold text-slate-500">
-                            بانتظار تصويت الآخرين
-                          </span>
-                        ) : myVote !== null ? (
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold ${
-                              myVote ? 'text-emerald-700' : 'text-red-700'
-                            }`}
-                          >
-                            {myVote ? (
-                              <>
-                                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                                <span>صوّتَّ بالقبول</span>
-                              </>
-                            ) : (
-                              <>
-                                <XCircle className="w-4 h-4" aria-hidden="true" />
-                                <span>صوّتَّ بالرفض</span>
-                              </>
-                            )}
-                          </span>
-                        ) : (
+                        ) : isHost ? (
                           <>
                             <button
                               type="button"
+                              aria-pressed={hostDecision === true}
                               onClick={() => handleVote(answerKey, true)}
-                              aria-label={`قبول إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`}
-                              className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap btn-tactile"
+                              aria-label={`اعتماد إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`}
+                              className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                                hostDecision === true
+                                  ? 'bg-emerald-600 text-white border-2 border-emerald-700 shadow-sm'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-2 border-emerald-300'
+                              }`}
                             >
                               <ThumbsUp className="w-4 h-4" aria-hidden="true" />
-                              <span>صحيحة</span>
+                              <span>{hostDecision === true ? 'معتمدة ✓' : 'صحيحة'}</span>
                             </button>
                             <button
                               type="button"
+                              aria-pressed={hostDecision === false}
                               onClick={() => handleVote(answerKey, false)}
                               aria-label={`رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`}
-                              className="min-h-[44px] px-4 rounded-xl bg-white hover:bg-red-50 text-red-700 border-2 border-red-300 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                                hostDecision === false
+                                  ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm'
+                                  : 'bg-white hover:bg-red-50 text-red-700 border-2 border-red-300'
+                              }`}
                             >
                               <ThumbsDown className="w-4 h-4" aria-hidden="true" />
-                              <span>مرفوضة</span>
+                              <span>{hostDecision === false ? 'مرفوضة ✕' : 'مرفوضة'}</span>
                             </button>
                           </>
+                        ) : hostDecision === true ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold">
+                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                            <span>اعتمدها المضيف</span>
+                          </span>
+                        ) : hostDecision === false ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-bold">
+                            <XCircle className="w-4 h-4" aria-hidden="true" />
+                            <span>رفضها المضيف</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
+                            <Clock className="w-4 h-4" aria-hidden="true" />
+                            <span>بانتظار اعتماد المضيف</span>
+                          </span>
                         )}
                       </div>
                     </div>
@@ -289,7 +299,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         })}
       </div>
 
-      {/* Bottom Host Finalize Action if many categories */}
+      {/* Bottom Host Finalize Action */}
       {isHost && (
         <div className="mt-6 flex justify-end">
           <button

@@ -19,7 +19,7 @@ import type {
   RoundState,
   ServerWSMessage,
 } from '../engine/types.ts';
-import { DEFAULT_SCORING_RULES, getVotingProgress, makeAnswerKey, validateVoteAttempt } from '../engine/voting.ts';
+import { DEFAULT_SCORING_RULES, makeAnswerKey, validateVoteAttempt } from '../engine/voting.ts';
 import {
   loadPersistedDatabase,
   schedulePersistDatabase,
@@ -197,6 +197,77 @@ export class RoomManager {
       phase,
       playerCount: record.state.players.length,
     };
+  }
+
+  public listActiveRooms(): Array<{
+    code: string;
+    phase: PublicRoomState['phase'];
+    playerCount: number;
+    hostId: string;
+    updatedAt: number;
+  }> {
+    return Array.from(this.rooms.values())
+      .map((record) => ({
+        code: record.state.code,
+        phase: record.state.phase,
+        playerCount: record.state.players.length,
+        hostId: record.state.hostId,
+        updatedAt: record.state.updatedAt,
+      }))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 20);
+  }
+
+  public deleteRoom(
+    rawCode: string,
+    params?: { playerId?: string; sessionToken?: string },
+  ): { ok: true } | { ok: false; status: number; error: string } {
+    const code = this.normalizeCode(rawCode);
+    const record = this.rooms.get(code);
+    if (!record) {
+      return { ok: false, status: 404, error: 'الغرفة غير موجودة أو تم حذفها بالفعل.' };
+    }
+
+    const playerId = typeof params?.playerId === 'string' ? params.playerId : '';
+    const sessionToken = typeof params?.sessionToken === 'string' ? params.sessionToken : '';
+    const isVerifiedHost =
+      playerId === record.state.hostId &&
+      this.verifyToken(record.authTokens[playerId], sessionToken);
+
+    if (!isVerifiedHost) {
+      return { ok: false, status: 403, error: 'فقط مضيف الغرفة يمكنه حذفها وقطع الاتصال عن الجميع.' };
+    }
+
+    this.clearRoundTimer(code);
+
+    // Notify and immediately disconnect EVERY socket in this room
+    const disconnectMsg: ServerWSMessage = {
+      type: 'error',
+      code: 'ROOM_DELETED',
+      message: 'تم حذف الغرفة من قِبل المضيف، وتم قطع الاتصال عن جميع اللاعبين.',
+    };
+    const payload = JSON.stringify(disconnectMsg);
+    const socketsToDrop: WebSocket[] = [];
+    for (const [ws, binding] of this.sockets.entries()) {
+      if (binding.roomCode === code) {
+        socketsToDrop.push(ws);
+      }
+    }
+    for (const ws of socketsToDrop) {
+      this.sockets.delete(ws);
+      if (ws.readyState === ws.OPEN) {
+        try {
+          ws.send(payload);
+          ws.close(4000, 'Room deleted');
+        } catch {
+          // Ignore close errors
+        }
+      }
+    }
+
+    this.rooms.delete(code);
+    this.persist();
+    return { ok: true };
   }
 
   public createRoom(params: {
@@ -751,13 +822,14 @@ export class RoomManager {
       round,
       voterId: player.id,
       answerKey,
+      hostId: record.state.hostId,
     });
 
     if (!validation.allowed) {
       this.sendToSocket(ws, {
         type: 'error',
         code: 'VOTE_REJECTED',
-        message: validation.reason ?? 'لا يمكن تسجيل هذا التصويت.',
+        message: validation.reason ?? 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.',
       });
       return;
     }
@@ -766,18 +838,6 @@ export class RoomManager {
       round.votes[answerKey] = {};
     }
     round.votes[answerKey][player.id] = Boolean(approve);
-
-    // Check if ALL online eligible voters have cast votes on all non-empty answers
-    const onlinePlayerIds = record.state.players.filter((p) => p.isOnline).map((p) => p.id);
-    const progress = getVotingProgress(
-      round,
-      onlinePlayerIds.length >= 2 ? onlinePlayerIds : round.roundPlayerIds,
-    );
-
-    if (progress.requiredVotes > 0 && progress.isComplete) {
-      this.finalizeVotingAndScoreInternal(binding.roomCode);
-      return;
-    }
 
     this.persist();
     this.broadcastRoomState(binding.roomCode);
@@ -792,7 +852,7 @@ export class RoomManager {
       this.sendToSocket(ws, {
         type: 'error',
         code: 'HOST_ONLY',
-        message: 'فقط مضيف الغرفة يمكنه اعتماد التصويت وإنهاء المراجعة.',
+        message: 'فقط مضيف الغرفة يمكنه اعتماد الإجابات وإنهاء المراجعة.',
       });
       return;
     }
@@ -817,6 +877,7 @@ export class RoomManager {
       round,
       players: record.state.players,
       rules: record.state.settings.scoringRules,
+      hostId: record.state.hostId,
       scoredAt: Date.now(),
     });
 

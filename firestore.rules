@@ -466,8 +466,7 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidRoomCode(roomCode)
-        && existing().hostUid == request.auth.uid
-        && existing().memberUids.size() <= 1;
+        && existing().hostUid == request.auth.uid;
     }
   }
 }

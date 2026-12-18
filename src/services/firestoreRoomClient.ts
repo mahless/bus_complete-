@@ -1,11 +1,16 @@
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -27,7 +32,6 @@ import type {
 } from '../engine/types.ts';
 import {
   DEFAULT_SCORING_RULES,
-  getVotingProgress,
   makeAnswerKey,
   validateVoteAttempt,
 } from '../engine/voting.ts';
@@ -48,6 +52,15 @@ interface LiveRoomDoc {
   memberUids: string[];
   phase: PublicRoomState['phase'];
   stateJson: string;
+}
+
+export interface ActiveRoomSummary {
+  code: string;
+  phase: PublicRoomState['phase'];
+  playerCount: number;
+  isHost: boolean;
+  updatedAt: number;
+  transport: 'firestore' | 'ws';
 }
 
 export interface FirestoreRoomCallbacks {
@@ -129,6 +142,7 @@ function finalizeRoundScoreInPlace(state: StoredRoomState): void {
     round,
     players: state.players,
     rules: state.settings.scoringRules,
+    hostId: state.hostId,
   });
 
   round.status = 'scored';
@@ -153,6 +167,7 @@ export class FirestoreRoomClient {
   private unsub: Unsubscribe | null = null;
   private activeRoomCode: string | null = null;
   private activeUid: string | null = null;
+  private connectionId = 0;
   private bufferedDrafts: Record<string, string> = {};
   private submittedRoundNumber = -1;
   private notifiedLockedRound = -1;
@@ -351,6 +366,7 @@ export class FirestoreRoomClient {
 
   public connect(roomCode: string, uid: string): void {
     this.disconnect();
+    const currentConnId = ++this.connectionId;
     this.activeRoomCode = normalizeCode(roomCode);
     this.activeUid = uid;
     this.bufferedDrafts = {};
@@ -362,12 +378,18 @@ export class FirestoreRoomClient {
     this.unsub = onSnapshot(
       ref,
       (snap) => {
+        if (this.connectionId !== currentConnId) return;
         if (!snap.exists()) {
-          this.callbacks.onError('ROOM_NOT_FOUND', 'تم إغلاق الغرفة.');
+          this.disconnect();
+          this.callbacks.onError(
+            'ROOM_DELETED',
+            'تم حذف الغرفة من قِبل المضيف، وتم قطع الاتصال عن جميع اللاعبين.',
+          );
           return;
         }
         const docData = snap.data() as LiveRoomDoc;
         if (!docData.memberUids.includes(uid)) {
+          this.disconnect();
           this.callbacks.onRoomLeft();
           return;
         }
@@ -412,6 +434,7 @@ export class FirestoreRoomClient {
         }
       },
       (error) => {
+        if (this.connectionId !== currentConnId) return;
         this.callbacks.onConnectionChange('reconnecting');
         console.error('Firestore liveRoom listener error:', error);
       },
@@ -419,6 +442,7 @@ export class FirestoreRoomClient {
   }
 
   public disconnect(): void {
+    this.connectionId += 1;
     this.unsub?.();
     this.unsub = null;
     this.clearLocalRoundTimeout();
@@ -620,35 +644,30 @@ export class FirestoreRoomClient {
     void this.mutateRoom((state, uid) => {
       const round = state.currentRound;
       if (!round || state.phase !== 'reviewing' || round.status !== 'reviewing') {
-        return 'تم إغلاق التصويت لهذه الجولة.';
+        return 'تم إغلاق مراجعة الإجابات لهذه الجولة.';
       }
 
       const validation = validateVoteAttempt({
         round,
         voterId: uid,
         answerKey,
+        hostId: state.hostId,
       });
 
       if (!validation.allowed) {
-        return validation.reason ?? 'لا يمكن تسجيل هذا التصويت.';
+        return validation.reason ?? 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.';
       }
 
       if (!round.votes[answerKey]) {
         round.votes[answerKey] = {};
       }
       round.votes[answerKey][uid] = approve;
-
-      // Auto-finalize scoring if all required votes across all categories are complete
-      const progress = getVotingProgress(round);
-      if (progress.isComplete) {
-        finalizeRoundScoreInPlace(state);
-      }
     });
   }
 
   public finalizeVoting(): void {
     void this.mutateRoom((state, uid) => {
-      if (state.hostId !== uid) return 'المضيف فقط يمكنه إنهاء التصويت واحتساب النقاط.';
+      if (state.hostId !== uid) return 'المضيف فقط يمكنه اعتماد الإجابات واحتساب النقاط.';
       if (state.phase !== 'reviewing' || state.currentRound?.status !== 'reviewing') return;
       finalizeRoundScoreInPlace(state);
     });
@@ -670,60 +689,111 @@ export class FirestoreRoomClient {
     });
   }
 
-  public leaveRoom(): void {
+  public leaveRoom(): Promise<void> {
     if (!this.activeRoomCode || !this.activeUid) {
-      this.callbacks.onRoomLeft();
-      return;
+      this.disconnect();
+      return Promise.resolve();
     }
     const code = this.activeRoomCode;
     const uid = this.activeUid;
-    const ref = doc(db, 'liveRooms', code);
     this.disconnect();
+    return leaveFirestoreLiveRoom(code, uid).then(() => undefined);
+  }
+}
 
-    void (async () => {
-      try {
-        let shouldDelete = false;
-        await runTransaction(db, async (tx) => {
-          const snap = await tx.get(ref);
-          if (!snap.exists()) return;
-          const docData = snap.data() as LiveRoomDoc;
-          const remainingMembers = docData.memberUids.filter((id) => id !== uid);
+export async function leaveFirestoreLiveRoom(
+  roomCode: string,
+  uid: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const code = normalizeCode(roomCode);
+  if (code.length < 4) return { ok: false, error: 'رمز الغرفة غير صالح.' };
+  const ref = doc(db, 'liveRooms', code);
+  try {
+    let shouldDelete = false;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const docData = snap.data() as LiveRoomDoc;
+      if (!docData.memberUids.includes(uid)) return;
+      const remainingMembers = docData.memberUids.filter((id) => id !== uid);
 
-          if (remainingMembers.length === 0) {
-            shouldDelete = true;
-            return;
-          }
-
-          const state = parseState(docData);
-          if (!state) return;
-
-          state.players = state.players.filter((p) => p.id !== uid);
-          const nextHostUid = remainingMembers.includes(docData.hostUid)
-            ? docData.hostUid
-            : remainingMembers[0];
-          state.hostId = nextHostUid;
-          for (const p of state.players) {
-            p.isHost = p.id === nextHostUid;
-          }
-          state.updatedAt = Date.now();
-
-          tx.update(ref, {
-            memberUids: remainingMembers,
-            hostUid: nextHostUid,
-            phase: state.phase,
-            stateJson: JSON.stringify(state),
-            updatedAt: serverTimestamp(),
-          });
-        });
-
-        if (shouldDelete) {
-          await deleteDoc(ref);
-        }
-      } catch (error) {
-        console.error('Failed to update liveRoom on leave:', error);
-      } finally {
-        this.callbacks.onRoomLeft();
+      if (remainingMembers.length === 0) {
+        shouldDelete = true;
+        return;
       }
-    })();
+
+      const state = parseState(docData);
+      if (!state) return;
+
+      state.players = state.players.filter((p) => p.id !== uid);
+      const nextHostUid = remainingMembers.includes(docData.hostUid)
+        ? docData.hostUid
+        : remainingMembers[0];
+      state.hostId = nextHostUid;
+      for (const p of state.players) {
+        p.isHost = p.id === nextHostUid;
+      }
+      state.updatedAt = Date.now();
+
+      tx.update(ref, {
+        memberUids: remainingMembers,
+        hostUid: nextHostUid,
+        phase: state.phase,
+        stateJson: JSON.stringify(state),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    if (shouldDelete) {
+      await deleteDoc(ref);
+    }
+    return { ok: true };
+  } catch (error) {
+    console.error('Failed to leave liveRoom:', error);
+    return { ok: false, error: 'تعذر مغادرة الغرفة، حاول مجددًا.' };
+  }
+}
+
+export async function listActiveFirestoreRooms(uid: string): Promise<ActiveRoomSummary[]> {
+  try {
+    const q = query(
+      collection(db, 'liveRooms'),
+      where('memberUids', 'array-contains', uid),
+      limit(15),
+    );
+    const snap = await getDocs(q);
+    const items: ActiveRoomSummary[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as LiveRoomDoc;
+      const parsed = parseState(data);
+      items.push({
+        code: data.code || d.id,
+        phase: data.phase || parsed?.phase || 'lobby',
+        playerCount: Array.isArray(data.memberUids)
+          ? data.memberUids.length
+          : parsed?.players.length ?? 1,
+        isHost: data.hostUid === uid,
+        updatedAt: parsed?.updatedAt ?? Date.now(),
+        transport: 'firestore',
+      });
+    }
+    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (error) {
+    console.error('Failed to list active Firestore liveRooms:', error);
+    return [];
+  }
+}
+
+export async function deleteFirestoreLiveRoom(
+  roomCode: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const code = normalizeCode(roomCode);
+  if (code.length < 4) return { ok: false, error: 'رمز الغرفة غير صالح.' };
+  try {
+    await deleteDoc(doc(db, 'liveRooms', code));
+    return { ok: true };
+  } catch (error) {
+    console.error('Failed to delete liveRoom:', error);
+    return { ok: false, error: 'فقط مضيف الغرفة يمكنه حذفها وقطع الاتصال عن الجميع.' };
   }
 }

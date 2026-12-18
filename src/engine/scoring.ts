@@ -20,11 +20,18 @@ export function scoreRound(params: {
   round: RoundState;
   players: Player[];
   rules?: ScoringRules;
+  hostId?: string;
   scoredAt?: number;
 }): RoundScoreResult {
-  const { round, players, rules = DEFAULT_SCORING_RULES, scoredAt = Date.now() } = params;
+  const {
+    round,
+    players,
+    rules = DEFAULT_SCORING_RULES,
+    hostId = players.find((p) => p.isHost)?.id,
+    scoredAt = Date.now(),
+  } = params;
 
-  // Step 1: Evaluate votes for every answer in the round
+  // Step 1: Evaluate host approval decisions for every answer in the round
   const preliminary: Record<
     string,
     {
@@ -52,6 +59,7 @@ export function scoreRound(params: {
       roundPlayerIds: round.roundPlayerIds,
       votesForAnswer: round.votes[answerKey],
       rules,
+      hostId,
     });
 
     preliminary[answerKey] = {

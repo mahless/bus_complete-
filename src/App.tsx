@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { History, LogIn, LogOut, Volume2, VolumeX } from 'lucide-react';
+import { History, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
   MatchHistoryRecord,
@@ -16,6 +16,7 @@ import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PlayScreen } from './components/PlayScreen.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { ResultsScreen } from './components/ResultsScreen.tsx';
+import { ReturnControlModal } from './components/ReturnControlModal.tsx';
 import { ReviewScreen } from './components/ReviewScreen.tsx';
 import {
   getGuardState,
@@ -40,15 +41,24 @@ import {
   signInWithGoogle,
   signOutFromGoogle,
 } from './services/firebase.ts';
-import { FirestoreRoomClient } from './services/firestoreRoomClient.ts';
+import {
+  deleteFirestoreLiveRoom,
+  FirestoreRoomClient,
+  leaveFirestoreLiveRoom,
+  listActiveFirestoreRooms,
+  type ActiveRoomSummary,
+} from './services/firestoreRoomClient.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
 import {
   clearActiveSession,
   clearRoundDrafts,
   loadActiveSession,
+  loadOwnedWsRooms,
   loadPlayerProfile,
   loadSoundEnabled,
+  removeOwnedWsRoom,
   saveActiveSession,
+  saveOwnedWsRoom,
   savePlayerProfile,
   saveSoundEnabled,
 } from './services/sessionStorage.ts';
@@ -118,6 +128,10 @@ export default function App() {
   const [cloudProfile, setCloudProfile] = useState<CloudUserProfile | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [deletingRoomCode, setDeletingRoomCode] = useState<string | null>(null);
 
   // Read optional invite room code from URL (?room=CODE)
   const [initialRoomCode] = useState<string>(() => {
@@ -130,9 +144,13 @@ export default function App() {
   const cloudUserRef = useRef<User | null>(null);
   const profileRef = useRef<PlayerProfile>(profile);
   const cloudProfileRef = useRef<CloudUserProfile | null>(null);
+  const activeCredsRef = useRef<SessionCredentials | null>(null);
+  const roomRef = useRef<PublicRoomState | null>(null);
   const profileSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedMatchKeyRef = useRef<string | null>(null);
   const lastSyncedRoomKeyRef = useRef<string | null>(null);
+  activeCredsRef.current = activeCreds;
+  roomRef.current = room;
 
   profileRef.current = profile;
   cloudProfileRef.current = cloudProfile;
@@ -220,15 +238,25 @@ export default function App() {
       setView('home');
     },
     onError: (code: string, message: string) => {
-      if (code === 'ROOM_NOT_FOUND' || code === 'UNAUTHORIZED') {
+      if (code === 'ROOM_DELETED' || code === 'ROOM_NOT_FOUND' || code === 'UNAUTHORIZED') {
+        const closedCode = activeCredsRef.current?.roomCode;
         realtimeRef.current?.disconnect();
         firestoreRoomRef.current?.disconnect();
         clearActiveSession();
+        if (closedCode) {
+          removeOwnedWsRoom(closedCode);
+          setActiveRooms((prev) => prev.filter((r) => r.code !== closedCode));
+        }
         setSavedSession(null);
         setActiveCreds(null);
         setRoom(null);
+        prevPhaseRef.current = null;
+        setShowLeaveConfirm(false);
         setView('home');
         setErrorMessage(message);
+        setErrorNeedsRefresh(false);
+        setErrorNeedsSignIn(false);
+        showToast(message, 4200);
       } else {
         showToast(message);
       }
@@ -523,10 +551,105 @@ export default function App() {
     }
   };
 
+  const disconnectAllClients = useCallback(() => {
+    realtimeRef.current?.disconnect();
+    firestoreRoomRef.current?.disconnect();
+  }, []);
+
+  const clearLocalRoomState = useCallback(() => {
+    clearActiveSession();
+    setSavedSession(null);
+    setActiveCreds(null);
+    setRoom(null);
+    prevPhaseRef.current = null;
+    setView('home');
+  }, []);
+
+  const fetchActiveRooms = useCallback(async () => {
+    setRoomsLoading(true);
+    try {
+      const merged = new Map<string, ActiveRoomSummary>();
+      const signedInUser = cloudUserRef.current;
+
+      // 1. Load live Firestore rooms the signed-in user belongs to
+      if (signedInUser) {
+        const fsRooms = await listActiveFirestoreRooms(signedInUser.uid);
+        for (const item of fsRooms) {
+          merged.set(item.code, item);
+        }
+      }
+
+      // 2. Load Express server active rooms when backend is reachable (fast single-attempt check)
+      const ownedWs = loadOwnedWsRooms();
+      const currentCreds = activeCredsRef.current;
+      const wsRes = await apiJson<{
+        rooms: Array<{
+          code: string;
+          phase: PublicRoomState['phase'];
+          playerCount: number;
+          hostId: string;
+          updatedAt: number;
+        }>;
+      }>('/api/rooms', { method: 'GET' }, 0);
+
+      if (wsRes.ok && Array.isArray(wsRes.data.rooms)) {
+        for (const r of wsRes.data.rooms) {
+          if (merged.has(r.code)) continue;
+          const ownedToken = ownedWs[r.code];
+          const isHost =
+            (ownedToken && ownedToken.playerId === r.hostId) ||
+            (currentCreds?.roomCode === r.code && currentCreds.playerId === r.hostId);
+          merged.set(r.code, {
+            code: r.code,
+            phase: r.phase,
+            playerCount: r.playerCount,
+            isHost: Boolean(isHost),
+            updatedAt: r.updatedAt,
+            transport: 'ws',
+          });
+        }
+      }
+
+      // 3. Ensure currently connected room always appears even during transient network blips
+      const currentRoom = roomRef.current;
+      if (currentRoom && !merged.has(currentRoom.code)) {
+        const isHost = currentCreds?.playerId === currentRoom.hostId;
+        merged.set(currentRoom.code, {
+          code: currentRoom.code,
+          phase: currentRoom.phase,
+          playerCount: currentRoom.players.length,
+          isHost: Boolean(isHost),
+          updatedAt: currentRoom.updatedAt,
+          transport: transportRef.current,
+        });
+      }
+
+      setActiveRooms(Array.from(merged.values()).sort((a, b) => b.updatedAt - a.updatedAt));
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, []);
+
+  const handleOpenReturnModal = () => {
+    setShowReturnModal(true);
+    void fetchActiveRooms();
+  };
+
   const handleSignOut = async () => {
     if (authBusy) return;
     setAuthBusy(true);
     try {
+      // Cleanly leave active cloud room before signing out so auth revocation never causes permission errors
+      if (roomRef.current && transportRef.current === 'firestore') {
+        await firestoreRoomRef.current?.leaveRoom();
+        clearLocalRoomState();
+      } else if (roomRef.current) {
+        realtimeRef.current?.leaveRoom();
+        disconnectAllClients();
+        clearLocalRoomState();
+      }
+      setShowReturnModal(false);
+      setActiveRooms([]);
       await signOutFromGoogle();
       showToast('تم تسجيل الخروج بنجاح.');
     } catch {
@@ -548,6 +671,7 @@ export default function App() {
 
   const createRoomViaFirestore = async (user: User, trimmedName: string, totalRounds: number) => {
     if (!firestoreRoomRef.current) return;
+    disconnectAllClients();
     const fsRes = await firestoreRoomRef.current.createRoom({
       uid: user.uid,
       playerName: trimmedName,
@@ -576,6 +700,7 @@ export default function App() {
 
   const joinRoomViaFirestore = async (user: User, trimmedName: string, cleanCode: string) => {
     if (!firestoreRoomRef.current) return;
+    disconnectAllClients();
     const fsRes = await firestoreRoomRef.current.joinRoom({
       uid: user.uid,
       code: cleanCode,
@@ -711,6 +836,7 @@ export default function App() {
         return;
       }
       const { data } = result;
+      disconnectAllClients();
       const creds: SessionCredentials = {
         roomCode: data.room.code,
         playerId: data.playerId,
@@ -718,6 +844,7 @@ export default function App() {
         transport: 'ws',
       };
       transportRef.current = 'ws';
+      saveOwnedWsRoom(data.room.code, data.playerId, data.sessionToken);
       saveActiveSession(creds);
       setSavedSession(creds);
       setActiveCreds(creds);
@@ -793,6 +920,7 @@ export default function App() {
         return;
       }
       const { data } = result;
+      disconnectAllClients();
       const creds: SessionCredentials = {
         roomCode: data.room.code,
         playerId: data.playerId,
@@ -888,22 +1016,227 @@ export default function App() {
 
   const handleLeaveRoom = () => {
     setShowLeaveConfirm(false);
-    getActiveClient()?.leaveRoom();
-    // Fallback local cleanup if socket is temporarily disconnected
-    if (transportRef.current === 'ws') {
+    setShowReturnModal(false);
+    const activeTransport = transportRef.current;
+    const leavingCode = activeCredsRef.current?.roomCode ?? savedSession?.roomCode ?? null;
+
+    if (activeTransport === 'firestore') {
+      void firestoreRoomRef.current?.leaveRoom();
+    } else if (realtimeRef.current) {
+      realtimeRef.current.leaveRoom();
+      // Give the leave frame a brief beat to flush before hard socket close
+      const wsClient = realtimeRef.current;
       setTimeout(() => {
-        if (wsState !== 'connected') {
-          realtimeRef.current?.disconnect();
-          clearActiveSession();
-          setSavedSession(null);
-          setActiveCreds(null);
-          setRoom(null);
-          setView('home');
+        if (!activeCredsRef.current) {
+          wsClient.disconnect();
         }
-      }, 350);
+      }, 120);
+    }
+
+    clearLocalRoomState();
+    if (leavingCode) {
+      setActiveRooms((prev) => prev.filter((r) => r.code !== leavingCode));
+    }
+    showToast('تم الخروج من الغرفة، يمكنك إنشاء غرفة جديدة الآن.');
+  };
+
+  const handleReturnToActiveRoom = () => {
+    setShowReturnModal(false);
+    if (room && activeCreds) {
+      setView('room');
+      return;
+    }
+    if (savedSession) {
+      void handleResumeSession();
     }
   };
 
+  const handleDeleteActiveRoom = async (item: ActiveRoomSummary) => {
+    if (deletingRoomCode) return;
+    setDeletingRoomCode(item.code);
+    try {
+      const currentCode = activeCredsRef.current?.roomCode ?? savedSession?.roomCode ?? null;
+
+      if (item.transport === 'firestore') {
+        if (item.isHost) {
+          const res = await deleteFirestoreLiveRoom(item.code);
+          if (!res.ok) {
+            showToast(res.error);
+            return;
+          }
+          setActiveRooms((prev) => prev.filter((r) => r.code !== item.code));
+          if (currentCode === item.code) {
+            disconnectAllClients();
+            clearLocalRoomState();
+            setShowReturnModal(false);
+          }
+          showToast(`تم حذف الغرفة (${item.code}) وقطع الاتصال عن جميع اللاعبين.`);
+        } else if (cloudUserRef.current) {
+          const res = await leaveFirestoreLiveRoom(item.code, cloudUserRef.current.uid);
+          if (!res.ok) {
+            showToast(res.error);
+            return;
+          }
+          setActiveRooms((prev) => prev.filter((r) => r.code !== item.code));
+          if (currentCode === item.code) {
+            disconnectAllClients();
+            clearLocalRoomState();
+            setShowReturnModal(false);
+          }
+          showToast(`تمت مغادرة الغرفة (${item.code}).`);
+        }
+        return;
+      }
+
+      // Express / WebSocket room deletion
+      const owned = loadOwnedWsRooms()[item.code];
+      const hostCreds =
+        activeCredsRef.current?.roomCode === item.code
+          ? {
+              playerId: activeCredsRef.current.playerId,
+              sessionToken: activeCredsRef.current.sessionToken,
+            }
+          : owned
+            ? { playerId: owned.playerId, sessionToken: owned.sessionToken }
+            : null;
+
+      if (!hostCreds) {
+        showToast('فقط مضيف الغرفة يمكنه حذفها وقطع الاتصال عن الجميع.');
+        return;
+      }
+
+      const delRes = await apiJson<{ ok: true }>(
+        `/api/rooms/${encodeURIComponent(item.code)}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify(hostCreds),
+        },
+        0,
+      );
+
+      if (!delRes.ok) {
+        if (delRes.status === 404) {
+          removeOwnedWsRoom(item.code);
+          setActiveRooms((prev) => prev.filter((r) => r.code !== item.code));
+          if (currentCode === item.code) {
+            disconnectAllClients();
+            clearLocalRoomState();
+            setShowReturnModal(false);
+          }
+          showToast(`تمت إزالة الغرفة (${item.code}).`);
+          return;
+        }
+        showToast(delRes.error);
+        return;
+      }
+
+      removeOwnedWsRoom(item.code);
+      setActiveRooms((prev) => prev.filter((r) => r.code !== item.code));
+      if (currentCode === item.code) {
+        disconnectAllClients();
+        clearLocalRoomState();
+        setShowReturnModal(false);
+      }
+      showToast(`تم حذف الغرفة (${item.code}) وقطع الاتصال عن جميع اللاعبين.`);
+    } finally {
+      setDeletingRoomCode(null);
+    }
+  };
+
+  const handleEnterListedRoom = async (item: ActiveRoomSummary) => {
+    setShowReturnModal(false);
+    if (room?.code === item.code && activeCreds) {
+      setView('room');
+      return;
+    }
+
+    if (item.transport === 'firestore') {
+      const user = cloudUserRef.current;
+      if (!user) {
+        showToast('سجّل الدخول بحساب Google أولًا.');
+        return;
+      }
+      setLoadingAction('resume');
+      try {
+        disconnectAllClients();
+        const fsRes = await firestoreRoomRef.current?.reconnectRoom({
+          uid: user.uid,
+          code: item.code,
+        });
+        if (fsRes && fsRes.ok) {
+          const creds: SessionCredentials = {
+            roomCode: fsRes.room.code,
+            playerId: user.uid,
+            sessionToken: user.uid,
+            transport: 'firestore',
+          };
+          transportRef.current = 'firestore';
+          saveActiveSession(creds);
+          setSavedSession(creds);
+          setActiveCreds(creds);
+          setRoom(fsRes.room);
+          prevPhaseRef.current = fsRes.room.phase;
+          setView('room');
+          firestoreRoomRef.current?.connect(fsRes.room.code, user.uid);
+          return;
+        }
+        const trimmedName = (profileRef.current.name.trim() || user.displayName || 'لاعب').slice(0, 24);
+        await joinRoomViaFirestore(user, trimmedName, item.code);
+      } finally {
+        setLoadingAction(null);
+      }
+      return;
+    }
+
+    // Express / WS room: try owned/saved reconnect first, otherwise join cleanly
+    const owned = loadOwnedWsRooms()[item.code];
+    const targetCreds: SessionCredentials | null =
+      savedSession?.roomCode === item.code && savedSession.transport !== 'firestore'
+        ? savedSession
+        : owned
+          ? {
+              roomCode: item.code,
+              playerId: owned.playerId,
+              sessionToken: owned.sessionToken,
+              transport: 'ws',
+            }
+          : null;
+
+    if (targetCreds) {
+      setLoadingAction('resume');
+      try {
+        const res = await apiJson<{ room: PublicRoomState }>(
+          `/api/rooms/${encodeURIComponent(item.code)}/reconnect`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              playerId: targetCreds.playerId,
+              sessionToken: targetCreds.sessionToken,
+            }),
+          },
+          0,
+        );
+        if (res.ok) {
+          disconnectAllClients();
+          transportRef.current = 'ws';
+          saveActiveSession(targetCreds);
+          setSavedSession(targetCreds);
+          setActiveCreds(targetCreds);
+          setRoom(res.data.room);
+          prevPhaseRef.current = res.data.room.phase;
+          setView('room');
+          realtimeRef.current?.connect(targetCreds);
+          return;
+        }
+      } finally {
+        setLoadingAction(null);
+      }
+    }
+
+    await handleJoinRoom(item.code);
+  };
+
+  useRegisterBackOverlay(showReturnModal, () => setShowReturnModal(false));
   useRegisterBackOverlay(showLeaveConfirm, () => setShowLeaveConfirm(false));
 
   useMobileBackNavigation({
@@ -1008,34 +1341,21 @@ export default function App() {
               {soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-400" />}
             </button>
 
-            {!cloudUser ? (
-              <button
-                type="button"
-                onClick={() => void handleSignIn()}
-                disabled={authBusy}
-                aria-label="تسجيل الدخول بحساب Google"
-                className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-[#1D4ED8]/25 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
-              >
-                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>دخول</span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-1 shrink-0">
-                <span className="hidden md:inline max-w-[110px] truncate text-xs font-bold text-[#0F1D36]">
-                  {cloudProfile?.displayName || cloudUser.displayName || 'حسابي'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  disabled={authBusy}
-                  aria-label="تسجيل الخروج"
-                  title="تسجيل الخروج"
-                  className="inline-flex items-center justify-center min-h-[38px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl text-slate-600 hover:bg-slate-100 hover:text-red-700 transition-colors disabled:opacity-60"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenReturnModal}
+              aria-label="عودة وإدارة الغرف والحساب"
+              className="relative inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-[#1D4ED8]/25 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>عودة</span>
+              {(room || savedSession) && (
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white"
+                />
+              )}
+            </button>
 
             <PWAInstallButton />
           </div>
@@ -1175,6 +1495,32 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Return & Room Management Modal (opened via Header «عودة» button) */}
+      <ReturnControlModal
+        isOpen={showReturnModal}
+        onClose={() => setShowReturnModal(false)}
+        activeRoom={room}
+        savedSession={savedSession}
+        isViewingRoom={view === 'room' && Boolean(room && activeCreds)}
+        isSignedIn={Boolean(cloudUser)}
+        userDisplayName={cloudProfile?.displayName || cloudUser?.displayName || null}
+        userEmail={cloudUser?.email || null}
+        authBusy={authBusy}
+        activeRooms={activeRooms}
+        roomsLoading={roomsLoading}
+        deletingRoomCode={deletingRoomCode}
+        onRefreshRooms={() => void fetchActiveRooms()}
+        onReturnToActiveRoom={handleReturnToActiveRoom}
+        onLeaveCurrentRoom={handleLeaveRoom}
+        onDeleteRoom={(item) => void handleDeleteActiveRoom(item)}
+        onEnterRoom={(item) => void handleEnterListedRoom(item)}
+        onSignIn={() => {
+          setShowReturnModal(false);
+          void handleSignIn();
+        }}
+        onSignOut={() => void handleSignOut()}
+      />
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
     </div>

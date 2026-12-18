@@ -23,26 +23,26 @@ export interface VoteEligibilityResult {
 }
 
 /**
- * Validates whether a player is allowed to cast a vote on a given answer:
- * - Voting must be open (round in 'reviewing' and !votingClosed)
+ * Validates whether a player is allowed to approve/reject a given answer:
+ * - Review must be open (round in 'reviewing' and !votingClosed)
+ * - ONLY the room host (`voterId === hostId`) can approve or reject answers
  * - Answer must exist and be non-empty
- * - Voter must be a participant in this round
- * - Owner CANNOT vote on their own answer
- * - Voter CANNOT vote twice on the same answer
+ * - Host can review all players' answers (including their own) and toggle their decision before finalizing
  */
 export function validateVoteAttempt(params: {
   round: RoundState;
   voterId: string;
   answerKey: string;
+  hostId: string;
 }): VoteEligibilityResult {
-  const { round, voterId, answerKey } = params;
+  const { round, voterId, answerKey, hostId } = params;
 
   if (round.status !== 'reviewing' || round.votingClosed) {
-    return { allowed: false, reason: 'تم إغلاق التصويت لهذه الجولة.' };
+    return { allowed: false, reason: 'تم إغلاق مراجعة الإجابات لهذه الجولة.' };
   }
 
-  if (!round.roundPlayerIds.includes(voterId)) {
-    return { allowed: false, reason: 'فقط لاعبو هذه الجولة يحق لهم التصويت.' };
+  if (!hostId || voterId !== hostId) {
+    return { allowed: false, reason: 'فقط مضيف الغرفة يمكنه اعتماد أو رفض الإجابات.' };
   }
 
   const entry = round.answers[answerKey];
@@ -51,16 +51,7 @@ export function validateVoteAttempt(params: {
   }
 
   if (entry.isEmpty) {
-    return { allowed: false, reason: 'الإجابة الفارغة تُحسب صفرًا تلقائيًا ولا تحتاج لتصويت.' };
-  }
-
-  if (entry.playerId === voterId) {
-    return { allowed: false, reason: 'لا يمكنك التصويت على إجابتك الخاصة.' };
-  }
-
-  const existingVotes = round.votes[answerKey] ?? {};
-  if (Object.prototype.hasOwnProperty.call(existingVotes, voterId)) {
-    return { allowed: false, reason: 'لقد قمت بالتصويت على هذه الإجابة بالفعل.' };
+    return { allowed: false, reason: 'الإجابة الفارغة تُحسب صفرًا تلقائيًا ولا تحتاج لاعتماد.' };
   }
 
   return { allowed: true };
@@ -75,23 +66,21 @@ export interface VoteTally {
 }
 
 /**
- * Evaluates a single answer's votes using a deterministic, unified rule:
+ * Evaluates a single answer strictly based on the room host's approval decision:
  * 1. Empty answer -> always rejected (0 points)
- * 2. Only votes from eligible voters (round participants excluding owner) are counted
- * 3. Majority rule: yesCount > noCount -> approved; noCount > yesCount -> rejected
- * 4. Tie or incomplete (0 votes cast when eligible > 0, or yesCount === noCount):
- *    - If 0 eligible voters (solo practice mode): approved if answer starts with target letter, else rejected
- *    - Otherwise follows `rules.tieAcceptsAnswer` (default true: accepted in player's favor when tied,
- *      provided the answer starts with the round's letter; if it does NOT start with the letter and received
- *      zero votes, we still honor explicit tieAcceptsAnswer for voted ties or check letter for 0 votes)
+ * 2. Explicit host approval (`true`) -> approved
+ * 3. Explicit host rejection (`false`) -> rejected (0 points)
+ * 4. If host finalized without clicking on a specific non-empty answer -> falls back
+ *    deterministically to starting-letter validity when `rules.tieAcceptsAnswer` is true.
  */
 export function evaluateAnswerVotes(params: {
   entry: AnswerEntry;
   roundPlayerIds: string[];
   votesForAnswer: AnswerVoteMap | undefined;
   rules: ScoringRules;
+  hostId?: string;
 }): VoteTally {
-  const { entry, roundPlayerIds, votesForAnswer, rules } = params;
+  const { entry, votesForAnswer, rules, hostId } = params;
 
   if (entry.isEmpty || !entry.normalizedText) {
     return {
@@ -103,88 +92,45 @@ export function evaluateAnswerVotes(params: {
     };
   }
 
-  const eligibleVoters = roundPlayerIds.filter((pid) => pid !== entry.playerId);
-  const eligibleSet = new Set(eligibleVoters);
-
-  let yesCount = 0;
-  let noCount = 0;
-
-  if (votesForAnswer) {
-    for (const [voterId, approved] of Object.entries(votesForAnswer)) {
-      if (!eligibleSet.has(voterId)) continue;
-      if (approved) yesCount++;
-      else noCount++;
-    }
-  }
-
-  if (eligibleVoters.length === 0) {
+  if (hostId && votesForAnswer && Object.prototype.hasOwnProperty.call(votesForAnswer, hostId)) {
+    const approved = Boolean(votesForAnswer[hostId]);
     return {
-      yesCount: 0,
-      noCount: 0,
-      eligibleCount: 0,
-      isApproved: entry.startsWithLetter,
-      decidedBy: 'no_voters',
-    };
-  }
-
-  if (yesCount > noCount) {
-    return {
-      yesCount,
-      noCount,
-      eligibleCount: eligibleVoters.length,
-      isApproved: true,
+      yesCount: approved ? 1 : 0,
+      noCount: approved ? 0 : 1,
+      eligibleCount: 1,
+      isApproved: approved,
       decidedBy: 'majority',
     };
   }
 
-  if (noCount > yesCount) {
-    return {
-      yesCount,
-      noCount,
-      eligibleCount: eligibleVoters.length,
-      isApproved: false,
-      decidedBy: 'majority',
-    };
-  }
-
-  // Tie (including 0-0 incomplete voting): unified deterministic rule
-  // If 0 votes were cast at all, accept if it starts with the target letter when tieAcceptsAnswer is true.
-  const approvedOnTie = rules.tieAcceptsAnswer ? (yesCount === 0 ? entry.startsWithLetter : true) : false;
-
+  // Fallback if host finalized without explicitly marking this non-empty answer
+  const approvedDefault = rules.tieAcceptsAnswer ? entry.startsWithLetter : false;
   return {
-    yesCount,
-    noCount,
-    eligibleCount: eligibleVoters.length,
-    isApproved: approvedOnTie,
-    decidedBy: approvedOnTie ? 'tie_accepted' : 'tie_rejected',
+    yesCount: 0,
+    noCount: 0,
+    eligibleCount: hostId ? 1 : 0,
+    isApproved: approvedDefault,
+    decidedBy: approvedDefault ? 'tie_accepted' : 'tie_rejected',
   };
 }
 
 /**
- * Checks how many votes have been cast vs total expected votes across all non-empty answers.
- * Only counts currently-online round players if specified, or all round players.
+ * Checks how many non-empty answers have been reviewed by the room host vs total non-empty answers.
  */
 export function getVotingProgress(
   round: RoundState,
-  activeVoterIds?: string[],
+  hostId?: string,
 ): { castVotes: number; requiredVotes: number; isComplete: boolean } {
-  const voterPool = activeVoterIds
-    ? round.roundPlayerIds.filter((id) => activeVoterIds.includes(id))
-    : round.roundPlayerIds;
-
   let requiredVotes = 0;
   let castVotes = 0;
 
   for (const [answerKey, entry] of Object.entries(round.answers)) {
     if (entry.isEmpty) continue;
-    const eligible = voterPool.filter((pid) => pid !== entry.playerId);
-    requiredVotes += eligible.length;
+    requiredVotes += 1;
 
     const voteMap = round.votes[answerKey] ?? {};
-    for (const pid of eligible) {
-      if (Object.prototype.hasOwnProperty.call(voteMap, pid)) {
-        castVotes++;
-      }
+    if (hostId && Object.prototype.hasOwnProperty.call(voteMap, hostId)) {
+      castVotes += 1;
     }
   }
 
