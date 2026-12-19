@@ -183,14 +183,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         onClick={() => onProfileChange({ ...profile, avatarId: opt.id as AvatarId })}
                         aria-label={`اختيار صورة ${opt.label}`}
                         aria-pressed={selected}
-                        className={`flex flex-col items-center justify-center gap-1 px-0 sm:px-1.5 py-2 rounded-xl border-2 transition-all min-h-[68px] min-w-0 ${
+                        className={`flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1.5 py-1 rounded-xl border-2 transition-all min-h-[58px] min-w-0 ${
                           selected
                             ? 'border-[#1D4ED8] bg-blue-50/70 ring-2 ring-[#1D4ED8]/20'
                             : 'border-slate-200 bg-white hover:border-slate-300'
                         }`}
                       >
                         <PlayerAvatar avatarId={opt.id} size={38} />
-                        <span className="text-[11px] font-bold text-slate-700 leading-tight whitespace-nowrap">
+                        <span className="text-[11px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
                           {opt.label}
                         </span>
                       </button>

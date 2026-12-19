@@ -99,7 +99,7 @@ const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
             {formattedTime}
           </span>
         </div>
-        <span className="text-[11px] font-bold text-slate-500 mt-0.5">
+        <span className="text-[11px] font-bold text-slate-500 leading-tight mt-0.5">
           {isUrgent ? 'أسرع الآن!' : 'الوقت المتبقي'}
         </span>
       </div>
@@ -610,9 +610,12 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pt-3 sm:pt-4 pb-24 sm:pb-12 animate-view-enter">
-      {/* Hero Round Letter & Server-Authoritative Timer Banner */}
-      <section className="ticket-surface rounded-3xl p-3.5 sm:p-6 mb-3.5 sm:mb-5 flex items-center justify-between gap-3 sm:gap-4">
+    <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pb-24 sm:pb-12">
+      {/* Sticky Round Letter & Server-Authoritative Timer Card attached flush to the header */}
+      <section
+        data-testid="round-header-card"
+        className="sticky top-14 z-20 bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
+      >
         <div className="flex items-center gap-4 sm:gap-5">
           {/* Sculpted Giant Arabic Letter Plaque */}
           <div
@@ -624,13 +627,13 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
             </span>
           </div>
           <div>
-            <p className="text-xs sm:text-sm font-bold text-slate-500">
+            <p className="text-xs sm:text-sm font-bold text-slate-500 leading-tight">
               الجولة {round.roundNumber} من {room.settings.totalRounds}
             </p>
-            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] mt-0.5">
+            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] leading-tight mt-0.5">
               حرف الجولة: {round.letter}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1 flex items-center gap-2">
+            <p className="text-xs sm:text-sm text-slate-600 leading-tight mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5">
               <span>
                 أجبت على <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> من{' '}
                 <strong className="font-mono-num text-[#0F1D36]">{totalCategories}</strong>
@@ -658,7 +661,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       </section>
 
       {/* Category Answer Cards Grid (2 side-by-side columns on mobile & desktop) */}
-      <section aria-label="حقول الإجابات">
+      <section aria-label="حقول الإجابات" className="mt-3.5 sm:mt-5 animate-view-enter">
         <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {room.settings.categories.map((cat, idx) => (
             <CategoryInputCard
