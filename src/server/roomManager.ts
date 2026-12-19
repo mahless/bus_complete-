@@ -12,7 +12,6 @@ import type {
   AnswerEntry,
   AvatarId,
   Category,
-  MatchHistoryRecord,
   Player,
   PublicRoomState,
   RoundEndReason,
@@ -53,13 +52,11 @@ interface SocketBinding {
 
 export class RoomManager {
   private rooms = new Map<string, PersistedRoomRecord>();
-  private history: MatchHistoryRecord[] = [];
   private sockets = new Map<WebSocket, SocketBinding>();
   private roomTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
     const db = loadPersistedDatabase();
-    this.history = db.history.slice(0, 100);
     for (const [code, record] of Object.entries(db.rooms)) {
       // Mark players offline on cold server boot until their clients reconnect
       const players = record.state.players.map((p) => ({ ...p, isOnline: false }));
@@ -86,7 +83,6 @@ export class RoomManager {
     schedulePersistDatabase({
       version: 1,
       rooms: roomsObj,
-      history: this.history.slice(0, 100),
     });
   }
 
@@ -182,10 +178,6 @@ export class RoomManager {
   }
 
   // ==================== REST API Operations ====================
-
-  public getHistory(): MatchHistoryRecord[] {
-    return this.history;
-  }
 
   public getRoomSummary(rawCode: string): { exists: boolean; canJoin: boolean; phase?: string; playerCount?: number } {
     const code = this.normalizeCode(rawCode);
@@ -1035,55 +1027,8 @@ export class RoomManager {
     const isFinalRound = record.state.completedRounds.length >= record.state.settings.totalRounds;
     record.state.phase = isFinalRound ? 'finished' : 'results';
 
-    if (isFinalRound) {
-      this.archiveFinishedMatch(record);
-    }
-
     this.persist();
     this.broadcastRoomState(roomCode);
-  }
-
-  private archiveFinishedMatch(record: PersistedRoomRecord): void {
-    const uniqueCounts = new Map<string, number>();
-    const duplicateCounts = new Map<string, number>();
-
-    for (const roundRes of record.state.completedRounds) {
-      for (const summary of roundRes.playerSummaries) {
-        uniqueCounts.set(summary.playerId, (uniqueCounts.get(summary.playerId) ?? 0) + summary.uniqueCount);
-        duplicateCounts.set(
-          summary.playerId,
-          (duplicateCounts.get(summary.playerId) ?? 0) + summary.duplicateCount,
-        );
-      }
-    }
-
-    const sortedPlayers = [...record.state.players].sort((a, b) => b.totalScore - a.totalScore);
-    const winner = sortedPlayers[0];
-
-    const historyEntry: MatchHistoryRecord = {
-      id: `match_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      roomCode: record.state.code,
-      finishedAt: Date.now(),
-      totalRounds: record.state.completedRounds.length,
-      letters: record.state.completedRounds.map((r) => r.letter),
-      categoriesCount: record.state.settings.categories.length,
-      winnerName: winner?.name ?? 'لاعب',
-      winnerScore: winner?.totalScore ?? 0,
-      players: sortedPlayers.map((p, idx) => ({
-        playerId: p.id,
-        name: p.name,
-        avatarId: p.avatarId,
-        totalScore: p.totalScore,
-        rank: idx + 1,
-        uniqueAnswers: uniqueCounts.get(p.id) ?? 0,
-        duplicateAnswers: duplicateCounts.get(p.id) ?? 0,
-      })),
-    };
-
-    this.history.unshift(historyEntry);
-    if (this.history.length > 100) {
-      this.history = this.history.slice(0, 100);
-    }
   }
 
   public handlePlayAgain(ws: WebSocket): void {

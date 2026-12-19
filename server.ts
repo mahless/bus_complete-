@@ -31,10 +31,6 @@ async function startServer() {
     res.json({ ok: true, serverNow: Date.now() });
   });
 
-  app.get('/api/history', (_req, res) => {
-    res.json({ history: roomManager.getHistory() });
-  });
-
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: roomManager.listActiveRooms() });
   });

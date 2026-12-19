@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { RoomPhase } from '../engine/types.ts';
 
-export type BackNavView = 'home' | 'history' | 'room';
+export type BackNavView = 'home' | 'room';
 
 const GUARD_KEY = '__autobusGuard';
 const EXIT_WINDOW_MS = 2500;
@@ -63,7 +63,6 @@ interface UseMobileBackNavigationOptions {
   view: BackNavView;
   hasRoom: boolean;
   roomPhase: RoomPhase | null;
-  onCloseHistory: () => void;
   onLeaveRoom: () => void;
   onOpenLeaveConfirm: () => void;
   onShowExitPrompt: (message: string) => void;
@@ -127,15 +126,7 @@ export function useMobileBackNavigation(options: UseMobileBackNavigationOptions)
 
       const current = optsRef.current;
 
-      // 2. Step back from History screen to Room or Home
-      if (current.view === 'history') {
-        disarmExitAndRearmGuard();
-        current.onCloseHistory();
-        pushGuard();
-        return;
-      }
-
-      // 3. Step back from Room screen
+      // 2. Step back from Room screen
       if (current.view === 'room' && current.hasRoom) {
         disarmExitAndRearmGuard();
         if (current.roomPhase === 'playing' || current.roomPhase === 'reviewing') {

@@ -14,9 +14,7 @@ export const AVATAR_OPTIONS: AvatarOption[] = [
   { id: 'falcon', label: 'الصقر', bg: '#E0E7FF', accent: '#4338CA' },
   { id: 'jasmine', label: 'ياسمين', bg: '#FCE7F3', accent: '#BE185D' },
   { id: 'nile_cat', label: 'قط النيل', bg: '#D1FAE5', accent: '#047857' },
-  { id: 'lantern', label: 'الفانوس', bg: '#FFEDD5', accent: '#C2410C' },
   { id: 'compass', label: 'البوصلة', bg: '#CCFBF1', accent: '#0F766E' },
-  { id: 'camel', label: 'رحّالة', bg: '#F3E8FF', accent: '#7E22CE' },
 ];
 
 export const PlayerAvatar: React.FC<{
@@ -25,6 +23,7 @@ export const PlayerAvatar: React.FC<{
   className?: string;
 }> = ({ avatarId, size = 44, className = '' }) => {
   const meta = AVATAR_OPTIONS.find((a) => a.id === avatarId) ?? AVATAR_OPTIONS[0];
+  const resolvedId = meta.id;
 
   return (
     <span
@@ -38,7 +37,7 @@ export const PlayerAvatar: React.FC<{
         height={Math.round(size * 0.76)}
         fill="none"
       >
-        {avatarId === 'bus_captain' && (
+        {resolvedId === 'bus_captain' && (
           <>
             <rect x="8" y="13" width="32" height="22" rx="6" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="2.5" />
             <rect x="8" y="25" width="32" height="10" rx="3" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.5" />
@@ -50,7 +49,7 @@ export const PlayerAvatar: React.FC<{
             <rect x="30" y="35" width="6" height="4" rx="1.5" fill="#0F1D36" />
           </>
         )}
-        {avatarId === 'desert_fox' && (
+        {resolvedId === 'desert_fox' && (
           <>
             <path d="M10 12L19 20L12 24L10 12Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
             <path d="M38 12L29 20L36 24L38 12Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
@@ -61,7 +60,7 @@ export const PlayerAvatar: React.FC<{
             <circle cx="24" cy="31" r="2.2" fill="#0F1D36" />
           </>
         )}
-        {avatarId === 'falcon' && (
+        {resolvedId === 'falcon' && (
           <>
             <path d="M9 17L24 10L39 17L34 36L24 40L14 36L9 17Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.5" strokeLinejoin="round" />
             <path d="M15 21L24 17L33 21L30 33L24 36L18 33L15 21Z" fill="#FFFFFF" />
@@ -70,7 +69,7 @@ export const PlayerAvatar: React.FC<{
             <circle cx="29" cy="23" r="2" fill="#0F1D36" />
           </>
         )}
-        {avatarId === 'jasmine' && (
+        {resolvedId === 'jasmine' && (
           <>
             <circle cx="24" cy="14" r="7" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="2.2" />
             <circle cx="14" cy="22" r="7" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="2.2" />
@@ -80,7 +79,7 @@ export const PlayerAvatar: React.FC<{
             <circle cx="24" cy="24" r="6" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.2" />
           </>
         )}
-        {avatarId === 'nile_cat' && (
+        {resolvedId === 'nile_cat' && (
           <>
             <path d="M13 11L20 18H12L13 11Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
             <path d="M35 11L28 18H36L35 11Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
@@ -90,28 +89,12 @@ export const PlayerAvatar: React.FC<{
             <path d="M21 31Q24 34 27 31" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
           </>
         )}
-        {avatarId === 'lantern' && (
-          <>
-            <path d="M20 10H28L31 15H17L20 10Z" fill="#0F1D36" />
-            <path d="M15 15H33L36 28L30 37H18L12 28L15 15Z" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.5" strokeLinejoin="round" />
-            <path d="M20 19H28L30 27L26 33H22L18 27L20 19Z" fill="#FEF3C7" />
-            <line x1="24" y1="6" x2="24" y2="10" stroke="#0F1D36" strokeWidth="2.5" strokeLinecap="round" />
-          </>
-        )}
-        {avatarId === 'compass' && (
+        {resolvedId === 'compass' && (
           <>
             <circle cx="24" cy="24" r="14" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="2.5" />
             <path d="M24 13L28 24L24 27L20 24L24 13Z" fill="#DC2626" stroke="#0F1D36" strokeWidth="1.8" strokeLinejoin="round" />
             <path d="M24 35L20 24L24 21L28 24L24 35Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="1.8" strokeLinejoin="round" />
             <circle cx="24" cy="24" r="2" fill="#FFFFFF" />
-          </>
-        )}
-        {avatarId === 'camel' && (
-          <>
-            <path d="M10 35V24C10 19 14 17 17 19C19 15 24 14 27 18C30 16 35 18 36 23V35" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="33" cy="14" r="4" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.2" />
-            <circle cx="34.5" cy="13.5" r="1.2" fill="#0F1D36" />
-            <line x1="10" y1="35" x2="38" y2="35" stroke="#0F1D36" strokeWidth="2.5" strokeLinecap="round" />
           </>
         )}
       </svg>

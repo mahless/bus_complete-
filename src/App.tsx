@@ -1,15 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { History, LayoutGrid, Volume2, VolumeX } from 'lucide-react';
+import { LayoutGrid, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
-  MatchHistoryRecord,
   PlayerProfile,
   PublicRoomState,
   SessionCredentials,
 } from './engine/types.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
-import { HistoryScreen } from './components/HistoryScreen.tsx';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LobbyScreen } from './components/LobbyScreen.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
@@ -26,8 +24,6 @@ import {
 import { apiJson, warmUpServer } from './services/apiClient.ts';
 import {
   ensureCloudUserProfile,
-  fetchCloudMatchHistory,
-  saveCloudMatchAndStats,
   subscribeCloudUserProfile,
   syncCloudRoomSnapshot,
   updateCloudUserProfile,
@@ -65,7 +61,7 @@ import {
 } from './services/sessionStorage.ts';
 import { soundFx } from './services/soundFx.ts';
 
-type AppView = 'home' | 'history' | 'room';
+type AppView = 'home' | 'room';
 
 type PendingCloudAction =
   | { type: 'create'; totalRounds: number }
@@ -118,8 +114,6 @@ export default function App() {
   const [errorNeedsRefresh, setErrorNeedsRefresh] = useState(false);
   const [errorNeedsSignIn, setErrorNeedsSignIn] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [history, setHistory] = useState<MatchHistoryRecord[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     const enabled = loadSoundEnabled();
     soundFx.setEnabled(enabled);
@@ -149,7 +143,6 @@ export default function App() {
   const activeCredsRef = useRef<SessionCredentials | null>(null);
   const roomRef = useRef<PublicRoomState | null>(null);
   const profileSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savedMatchKeyRef = useRef<string | null>(null);
   const lastSyncedRoomKeyRef = useRef<string | null>(null);
   activeCredsRef.current = activeCreds;
   roomRef.current = room;
@@ -161,32 +154,6 @@ export default function App() {
     setToastMessage(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), durationMs);
-  }, []);
-
-  const fetchHistory = useCallback(async () => {
-    setHistoryLoading(true);
-    try {
-      const [localRecords, cloudRecords] = await Promise.all([
-        apiJson<{ history?: MatchHistoryRecord[] }>('/api/history', { method: 'GET' }, 1)
-          .then((res) => (res.ok && Array.isArray(res.data.history) ? res.data.history : []))
-          .catch(() => [] as MatchHistoryRecord[]),
-        cloudUserRef.current && !cloudUserRef.current.isAnonymous
-          ? fetchCloudMatchHistory(cloudUserRef.current.uid).catch(() => [] as MatchHistoryRecord[])
-          : Promise.resolve([] as MatchHistoryRecord[]),
-      ]);
-
-      const mergedMap = new Map<string, MatchHistoryRecord>();
-      for (const rec of [...cloudRecords, ...localRecords]) {
-        const dedupKey = `${rec.roomCode}_${rec.finishedAt}`;
-        if (!mergedMap.has(dedupKey)) {
-          mergedMap.set(dedupKey, rec);
-        }
-      }
-      const merged = Array.from(mergedMap.values()).sort((a, b) => b.finishedAt - a.finishedAt);
-      setHistory(merged);
-    } finally {
-      setHistoryLoading(false);
-    }
   }, []);
 
   const transportRef = useRef<'ws' | 'firestore'>('ws');
@@ -402,14 +369,7 @@ export default function App() {
     };
   }, []);
 
-  // Refresh merged history when auth user changes while viewing history
-  useEffect(() => {
-    if (view === 'history') {
-      void fetchHistory();
-    }
-  }, [cloudUser, view, fetchHistory]);
-
-  // Sync room status & finished match records to Firestore for verified Google-signed-in users
+  // Sync room status to Firestore for verified Google-signed-in users
   useEffect(() => {
     if (!cloudUser || cloudUser.isAnonymous || !room || !activeCreds) return;
 
@@ -421,17 +381,6 @@ export default function App() {
       if (lastSyncedRoomKeyRef.current !== syncKey) {
         lastSyncedRoomKeyRef.current = syncKey;
         void syncCloudRoomSnapshot(cloudUser.uid, room, false).catch(() => {
-          // Logged via handleFirestoreError
-        });
-      }
-    }
-
-    if (room.phase === 'finished' && room.completedRounds.length > 0) {
-      const lastScoredAt = room.completedRounds[room.completedRounds.length - 1]?.scoredAt ?? 0;
-      const matchKey = `${room.code}_${room.completedRounds.length}_${lastScoredAt}`;
-      if (savedMatchKeyRef.current !== matchKey) {
-        savedMatchKeyRef.current = matchKey;
-        void saveCloudMatchAndStats(cloudUser.uid, room, activeCreds.playerId).catch(() => {
           // Logged via handleFirestoreError
         });
       }
@@ -1277,16 +1226,10 @@ export default function App() {
     view,
     hasRoom: Boolean(room && activeCreds),
     roomPhase: room?.phase ?? null,
-    onCloseHistory: () => setView(room && activeCreds ? 'room' : 'home'),
     onLeaveRoom: handleLeaveRoom,
     onOpenLeaveConfirm: () => setShowLeaveConfirm(true),
     onShowExitPrompt: (msg) => showToast(msg, 2500),
   });
-
-  const handleOpenHistory = () => {
-    setView('history');
-    void fetchHistory();
-  };
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -1301,69 +1244,26 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas-grid flex flex-col">
-      {/* Compact 3-Zone Top Bar (<= 56px height) */}
+      {/* Compact Top Bar (<= 56px height) */}
       <header className="sticky top-0 z-30 h-14 bg-white/95 border-b border-[#0F1D36]/12">
         <div className="mx-auto w-full max-w-6xl h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand Logo */}
-          <BrandLogo
-            onClick={() => {
-              if (view === 'history') setView(room ? 'room' : 'home');
-            }}
-          />
+          <BrandLogo />
 
-          {/* Zone 2: Concise Navigation or Room Context */}
-          <nav aria-label="التنقل الرئيسي" className="hidden sm:flex items-center gap-6 text-sm font-bold text-slate-600">
-            {view !== 'room' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setView('home')}
-                  className={`min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
-                    view === 'home'
-                      ? 'text-[#1D4ED8] underline underline-offset-8 decoration-2'
-                      : 'hover:text-[#0F1D36]'
-                  }`}
-                >
-                  الرئيسية
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenHistory}
-                  className={`min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
-                    view === 'history'
-                      ? 'text-[#1D4ED8] underline underline-offset-8 decoration-2'
-                      : 'hover:text-[#0F1D36]'
-                  }`}
-                >
-                  سجل النتائج
-                </button>
-              </>
-            ) : (
-              room && (
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 whitespace-nowrap">
-                  <span>غرفة</span>
-                  <span className="font-mono-num font-bold text-[#0F1D36]">{room.code}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {room.players.length} {room.players.length === 1 ? 'لاعب' : 'لاعبين'}
-                  </span>
-                </div>
-              )
-            )}
-          </nav>
+          {/* Zone 2: Room Context (when inside a room) */}
+          {view === 'room' && room && (
+            <div className="hidden sm:flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-600 whitespace-nowrap">
+              <span>غرفة</span>
+              <span className="font-mono-num font-bold text-[#0F1D36]">{room.code}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {room.players.length} {room.players.length === 1 ? 'لاعب' : 'لاعبين'}
+              </span>
+            </div>
+          )}
 
           {/* Zone 3: Compact Utility Controls */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {view !== 'room' && (
-              <button
-                type="button"
-                onClick={handleOpenHistory}
-                aria-label="عرض سجل النتائج والإحصائيات"
-                className="sm:hidden inline-flex items-center justify-center min-h-[38px] min-w-[36px] rounded-xl text-[#0F1D36] hover:bg-slate-100"
-              >
-                <History className="w-5 h-5" />
-              </button>
-            )}
 
             <button
               type="button"
@@ -1430,18 +1330,6 @@ export default function App() {
               setErrorNeedsSignIn(false);
               pendingCloudActionRef.current = null;
             }}
-          />
-        )}
-
-        {view === 'history' && (
-          <HistoryScreen
-            history={history}
-            loading={historyLoading}
-            isSignedIn={Boolean(cloudUser && !cloudUser.isAnonymous)}
-            cloudProfile={cloudProfile}
-            onSignIn={() => void handleSignIn()}
-            onRefresh={() => void fetchHistory()}
-            onBackHome={() => setView(room ? 'room' : 'home')}
           />
         )}
 
@@ -1512,7 +1400,6 @@ export default function App() {
                 onPlayAgain={() => getActiveClient()?.playAgain()}
                 onClaimHost={() => void getActiveClient()?.claimHost()}
                 onLeaveRoom={handleLeaveRoom}
-                onOpenHistory={handleOpenHistory}
               />
             )}
           </>

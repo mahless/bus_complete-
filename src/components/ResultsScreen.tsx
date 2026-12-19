@@ -4,7 +4,6 @@ import {
   Award,
   CheckCircle2,
   Copy,
-  History,
   LogOut,
   RotateCcw,
   Trophy,
@@ -23,7 +22,6 @@ interface ResultsScreenProps {
   onPlayAgain: () => void;
   onClaimHost: () => void;
   onLeaveRoom: () => void;
-  onOpenHistory: () => void;
 }
 
 export const ResultsScreen: React.FC<ResultsScreenProps> = ({
@@ -34,7 +32,6 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   onPlayAgain,
   onClaimHost,
   onLeaveRoom,
-  onOpenHistory,
 }) => {
   const isHost = room.hostId === currentPlayerId;
   const isFinished = room.phase === 'finished';
@@ -100,26 +97,16 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {isFinished ? (
-              <>
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={onPlayAgain}
-                    className="min-h-[48px] px-5 rounded-xl bg-[#0F1D36] hover:bg-slate-800 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap btn-tactile"
-                  >
-                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                    <span>إعادة اللعب بنفس الغرفة</span>
-                  </button>
-                )}
+              isHost && (
                 <button
                   type="button"
-                  onClick={onOpenHistory}
-                  className="min-h-[46px] px-4 rounded-xl bg-white text-[#0F1D36] font-bold text-sm inline-flex items-center gap-1.5 whitespace-nowrap border border-[#0F1D36]/25 hover:bg-slate-50"
+                  onClick={onPlayAgain}
+                  className="min-h-[48px] px-5 rounded-xl bg-[#0F1D36] hover:bg-slate-800 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap btn-tactile"
                 >
-                  <History className="w-4 h-4" aria-hidden="true" />
-                  <span>السجل</span>
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                  <span>إعادة اللعب بنفس الغرفة</span>
                 </button>
-              </>
+              )
             ) : isHost ? (
               <button
                 type="button"

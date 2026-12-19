@@ -5,14 +5,24 @@ const SESSION_KEY = 'autobus_active_session_v1';
 const SOUND_KEY = 'autobus_sound_enabled_v1';
 const DRAFTS_PREFIX = 'autobus_drafts_v1_';
 
+const ACTIVE_AVATAR_IDS = new Set<AvatarId>([
+  'bus_captain',
+  'desert_fox',
+  'falcon',
+  'jasmine',
+  'nile_cat',
+  'compass',
+]);
+
 export function loadPlayerProfile(): PlayerProfile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return { name: '', avatarId: 'bus_captain' };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const candidate = parsed.avatarId as AvatarId;
     return {
       name: typeof parsed.name === 'string' ? parsed.name.slice(0, 24) : '',
-      avatarId: (parsed.avatarId as AvatarId) || 'bus_captain',
+      avatarId: ACTIVE_AVATAR_IDS.has(candidate) ? candidate : 'bus_captain',
     };
   } catch {
     return { name: '', avatarId: 'bus_captain' };

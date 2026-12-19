@@ -129,28 +129,6 @@ export interface PublicRoomState {
   serverNow: number;
 }
 
-export interface MatchHistoryPlayer {
-  playerId: string;
-  name: string;
-  avatarId: AvatarId;
-  totalScore: number;
-  rank: number;
-  uniqueAnswers: number;
-  duplicateAnswers: number;
-}
-
-export interface MatchHistoryRecord {
-  id: string;
-  roomCode: string;
-  finishedAt: number;
-  totalRounds: number;
-  letters: string[];
-  categoriesCount: number;
-  winnerName: string;
-  winnerScore: number;
-  players: MatchHistoryPlayer[];
-}
-
 export interface SessionCredentials {
   roomCode: string;
   playerId: string;

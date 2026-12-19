@@ -329,7 +329,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     </p>
                     {isAnonymous ? (
                       <p className="text-xs text-slate-500">
-                        يمكنك اللعب مباشرة أو تسجيل الدخول بحساب Google لحفظ سجلك السحابي.
+                        يمكنك اللعب مباشرة أو تسجيل الدخول بحساب Google لمزامنة ملفك.
                       </p>
                     ) : (
                       userEmail && (
@@ -357,7 +357,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl border border-[#1D4ED8]/30 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold transition-colors disabled:opacity-60"
                   >
                     <LogIn className="w-4 h-4" />
-                    <span>تسجيل الدخول بحساب Google لحفظ السجل</span>
+                    <span>تسجيل الدخول بحساب Google</span>
                   </button>
                 )}
               </div>

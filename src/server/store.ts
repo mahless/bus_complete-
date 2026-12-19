@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import type { MatchHistoryRecord, PublicRoomState } from '../engine/types.ts';
+import type { PublicRoomState } from '../engine/types.ts';
 
 export interface StoredPlayerAuth {
   playerId: string;
@@ -15,7 +15,6 @@ export interface PersistedRoomRecord {
 export interface PersistedDatabase {
   version: 1;
   rooms: Record<string, PersistedRoomRecord>;
-  history: MatchHistoryRecord[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -24,18 +23,17 @@ const STATE_FILE = path.join(DATA_DIR, 'autobus-state.json');
 export function loadPersistedDatabase(): PersistedDatabase {
   try {
     if (!fs.existsSync(STATE_FILE)) {
-      return { version: 1, rooms: {}, history: [] };
+      return { version: 1, rooms: {} };
     }
     const raw = fs.readFileSync(STATE_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
     return {
       version: 1,
       rooms: parsed.rooms && typeof parsed.rooms === 'object' ? parsed.rooms : {},
-      history: Array.isArray(parsed.history) ? parsed.history : [],
     };
   } catch (error) {
     console.error('Failed to read persisted state, starting fresh:', error);
-    return { version: 1, rooms: {}, history: [] };
+    return { version: 1, rooms: {} };
   }
 }
 
