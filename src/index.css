@@ -9,8 +9,33 @@
 
   html {
     font-family: var(--font-body);
+    font-size: 16px;
     direction: rtl;
     scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    -moz-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* Cancel mobile OS textZoom (e.g. Android/Samsung font scaling) without changing rem layout sizes */
+  html[data-font-zoom-locked="true"] {
+    --text-xs: calc(0.75rem * var(--app-font-scale, 1));
+    --text-sm: calc(0.875rem * var(--app-font-scale, 1));
+    --text-base: calc(1rem * var(--app-font-scale, 1));
+    --text-lg: calc(1.125rem * var(--app-font-scale, 1));
+    --text-xl: calc(1.25rem * var(--app-font-scale, 1));
+    --text-2xl: calc(1.5rem * var(--app-font-scale, 1));
+    --text-3xl: calc(1.875rem * var(--app-font-scale, 1));
+    --text-4xl: calc(2.25rem * var(--app-font-scale, 1));
+    --text-5xl: calc(3rem * var(--app-font-scale, 1));
+    --text-6xl: calc(3.75rem * var(--app-font-scale, 1));
+    --text-7xl: calc(4.5rem * var(--app-font-scale, 1));
+    --text-8xl: calc(6rem * var(--app-font-scale, 1));
+    --text-9xl: calc(8rem * var(--app-font-scale, 1));
+  }
+
+  html[data-font-zoom-locked="true"] body {
+    font-size: calc(16px * var(--app-font-scale, 1));
   }
 
   h1, h2, h3, h4, .font-display {
@@ -20,6 +45,20 @@
   .font-mono-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+}
+
+html[data-font-zoom-locked="true"] .text-\[10px\] {
+  font-size: calc(10px * var(--app-font-scale, 1));
+}
+
+html[data-font-zoom-locked="true"] .text-\[11px\] {
+  font-size: calc(11px * var(--app-font-scale, 1));
+}
+
+@media (min-width: 640px) {
+  html[data-font-zoom-locked="true"] .sm\:text-xs {
+    font-size: var(--text-xs);
   }
 }
 

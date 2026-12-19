@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ArrowLeft, Check, KeyRound, LogIn, Pencil, PlusCircle, RotateCcw, Users } from 'lucide-react';
 import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
 
@@ -42,10 +42,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [totalRounds, setTotalRounds] = useState<number>(3);
   const [imgFailed, setImgFailed] = useState(false);
+  const [isNameConfirmed, setIsNameConfirmed] = useState<boolean>(() => profile.name.trim().length > 0);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleConfirmName = () => {
+    const trimmed = profile.name.trim();
+    if (!trimmed) return;
+    if (trimmed !== profile.name) {
+      onProfileChange({ ...profile, name: trimmed });
+    }
+    setIsNameConfirmed(true);
+    nameInputRef.current?.blur();
+    if (errorMessage) onClearError();
+  };
+
+  const handleEditName = () => {
+    setIsNameConfirmed(false);
+    window.requestAnimationFrame(() => {
+      const el = nameInputRef.current;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     onClearError();
+    if (profile.name.trim().length > 0) {
+      setIsNameConfirmed(true);
+    }
     if (mode === 'create') {
       await onCreateRoom(totalRounds);
     } else {
@@ -145,27 +172,65 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-5">
               {/* Player Name */}
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 <label
                   htmlFor="player-name-input"
                   className="shrink-0 whitespace-nowrap text-sm font-bold text-[#0F1D36]"
                 >
-                  اسمك في اللعبة
+                  اسمك
                 </label>
-                <input
-                  id="player-name-input"
-                  type="text"
-                  required
-                  maxLength={24}
-                  autoComplete="nickname"
-                  placeholder="مثال: حازم أو سارة"
-                  value={profile.name}
-                  onChange={(e) => {
-                    onProfileChange({ ...profile, name: e.target.value });
-                    if (errorMessage) onClearError();
-                  }}
-                  className="flex-1 min-w-0 min-h-[46px] px-3.5 rounded-xl border-2 border-slate-200 bg-slate-50/70 text-sm sm:text-base text-[#0F1D36] font-medium placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none transition-colors"
-                />
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <input
+                    ref={nameInputRef}
+                    id="player-name-input"
+                    type="text"
+                    required
+                    maxLength={24}
+                    readOnly={isNameConfirmed}
+                    aria-readonly={isNameConfirmed}
+                    autoComplete="nickname"
+                    placeholder="مثال: حازم أو سارة"
+                    value={profile.name}
+                    onChange={(e) => {
+                      if (isNameConfirmed) return;
+                      onProfileChange({ ...profile, name: e.target.value });
+                      if (errorMessage) onClearError();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !isNameConfirmed && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleConfirmName();
+                      }
+                    }}
+                    className={`flex-1 min-w-0 max-w-[210px] sm:max-w-[240px] min-h-[42px] px-3 rounded-xl border-2 text-sm text-[#0F1D36] placeholder:text-slate-400 focus:outline-none transition-colors ${
+                      isNameConfirmed
+                        ? 'border-emerald-500/40 bg-emerald-50/40 font-bold cursor-default'
+                        : 'border-slate-200 bg-slate-50/70 font-medium focus:border-[#1D4ED8] focus:bg-white'
+                    }`}
+                  />
+                  {isNameConfirmed ? (
+                    <button
+                      type="button"
+                      onClick={handleEditName}
+                      aria-label="تعديل الاسم"
+                      title="تعديل الاسم"
+                      className="shrink-0 inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border-2 border-slate-200 bg-white hover:bg-slate-50 hover:border-[#1D4ED8]/50 text-[#1D4ED8] transition-colors"
+                    >
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleConfirmName}
+                      disabled={profile.name.trim().length === 0}
+                      aria-label="تأكيد الاسم"
+                      title="تأكيد الاسم"
+                      className="shrink-0 inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white transition-colors"
+                    >
+                      <Check className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Avatar Picker */}
