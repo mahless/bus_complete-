@@ -2,15 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
-  CheckCheck,
   CheckCircle2,
-  Clock,
   Copy,
   Crown,
   Loader2,
   RefreshCw,
-  ThumbsDown,
-  ThumbsUp,
+  X,
   XCircle,
 } from 'lucide-react';
 import { normalizeArabicAnswer, sanitizeAnswerText } from '../engine/arabic.ts';
@@ -41,7 +38,6 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   isSyncingOwnAnswers = false,
   onRetrySyncAnswers,
   onCastVote,
-  onCastBulkVotes,
   onClaimHost,
   onFinalizeVoting,
 }) => {
@@ -130,12 +126,22 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const hostPlayer = playerById.get(room.hostId);
   const baseProgress = getVotingProgress(round, room.hostId);
 
-  // Include optimistic host decisions so the progress counter updates instantaneously on tap
-  const reviewedCount = isHost
-    ? Object.entries(round.answers).filter(
-        ([k, entry]) => !entry.isEmpty && getEffectiveHostDecision(k) !== null,
-      ).length
-    : baseProgress.castVotes;
+  // Track rejected non-empty answers (matches default-approved scoring engine)
+  const rejectedCount = isHost
+    ? Object.entries(round.answers).filter(([k, entry]) => {
+        if (entry.isEmpty) return false;
+        const d = getEffectiveHostDecision(k);
+        return d === false || (d === null && !entry.startsWithLetter);
+      }).length
+    : Object.entries(round.answers).filter(([k, entry]) => {
+        if (entry.isEmpty) return false;
+        const voteMap = round.votes[k];
+        if (voteMap && Object.prototype.hasOwnProperty.call(voteMap, room.hostId)) {
+          return !voteMap[room.hostId];
+        }
+        return !entry.startsWithLetter;
+      }).length;
+  const acceptedCount = Math.max(0, baseProgress.requiredVotes - rejectedCount);
 
   const visibleCategories =
     selectedCategoryId === 'all'
@@ -147,23 +153,6 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     soundFx.playVoteClick(approve);
     setOptimisticVotes((prev) => ({ ...prev, [answerKey]: approve }));
     onCastVote(answerKey, approve);
-  };
-
-  const handleBulkApproveCategory = (categoryId: string) => {
-    if (!isHost || finalizing) return;
-    const catVotes: Record<string, boolean> = {};
-    for (const pid of round.roundPlayerIds) {
-      const key = makeAnswerKey(pid, categoryId);
-      const entry = round.answers[key];
-      if (!entry || entry.isEmpty || !entry.startsWithLetter) continue;
-      if (getEffectiveHostDecision(key) === null) {
-        catVotes[key] = true;
-      }
-    }
-    if (Object.keys(catVotes).length === 0) return;
-    soundFx.playVoteClick(true);
-    setOptimisticVotes((prev) => ({ ...prev, ...catVotes }));
-    onCastBulkVotes(catVotes);
   };
 
   const handleFinalizeClick = async () => {
@@ -246,10 +235,11 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                 ? `أوقف «${endedByPlayer.name}» الجولة بضغط أوتوبيس كومبليت`
                 : `انتهى مؤقت ${round.durationSec || 120} ثانية وتم إغلاق جميع الإجابات تلقائيًا`}
               {' · '}
-              الإجابات المراجعة:{' '}
-              <strong className="font-mono-num text-[#1D4ED8]">
-                {reviewedCount} / {baseProgress.requiredVotes}
-              </strong>
+              المقبولة:{' '}
+              <strong className="font-mono-num text-emerald-700">{acceptedCount}</strong>
+              {' · '}
+              المرفوضة:{' '}
+              <strong className="font-mono-num text-red-600">{rejectedCount}</strong>
             </p>
           </div>
         </div>
@@ -259,8 +249,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           {isHost ? (
             <div className="space-y-1">
               <p>
-                أنت مضيف الغرفة: حدّد الإجابات الصحيحة والمرفوضة لكل اللاعبين أدناه، ثم اضغط
-                «إنهاء المراجعة وعرض النقاط» في نهاية الصفحة.
+                جميع الإجابات مقبولة افتراضيًا: اضغط زر (×) لرفض الإجابة الخاطئة فقط، ثم اضغط
+                «اعتماد المراجعة وعرض النقاط» في نهاية الصفحة.
               </p>
               {settlingAnswers && (
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
@@ -321,39 +311,15 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         {visibleCategories.map((cat) => {
           const matchingGroups = findMatchingAnswerGroups(round, cat.id);
 
-          const catPendingValidCount = isHost
-            ? round.roundPlayerIds.filter((pid) => {
-                const key = makeAnswerKey(pid, cat.id);
-                const e = round.answers[key];
-                return e && !e.isEmpty && e.startsWithLetter && getEffectiveHostDecision(key) === null;
-              }).length
-            : 0;
-
           return (
             <section key={cat.id} className="ticket-surface rounded-3xl p-4 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <h2 className="font-display text-lg font-extrabold text-[#0F1D36]">
-                  تصنيف: {cat.label}
+                  {cat.label}
                 </h2>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-500">
-                    الحرف المطلوب: {round.letter}
-                  </span>
-                  {isHost && catPendingValidCount > 0 && (
-                    <button
-                      type="button"
-                      disabled={finalizing}
-                      onClick={() => handleBulkApproveCategory(cat.id)}
-                      className="min-h-[34px] px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap transition-colors touch-manipulation disabled:opacity-50"
-                    >
-                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>اعتماد الكل ({catPendingValidCount})</span>
-                    </button>
-                  )}
-                </div>
               </div>
 
-              <div className="mt-4 divide-y divide-slate-100">
+              <div className="mt-3 divide-y divide-slate-100">
                 {round.roundPlayerIds.map((pid) => {
                   const answerKey = makeAnswerKey(pid, cat.id);
                   const entry = round.answers[answerKey];
@@ -362,6 +328,9 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
 
                   const isOwnAnswer = pid === currentPlayerId;
                   const hostDecision = getEffectiveHostDecision(answerKey);
+                  const isRejected =
+                    !entry.isEmpty &&
+                    (hostDecision === false || (hostDecision === null && !entry.startsWithLetter));
 
                   const dupGroup = entry.normalizedText
                     ? matchingGroups.get(entry.normalizedText)
@@ -371,14 +340,14 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                   return (
                     <div
                       key={answerKey}
-                      className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                      className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
                     >
-                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <PlayerAvatar
                           avatarId={owner?.avatarId ?? 'bus_captain'}
-                          size={42}
+                          size={40}
                         />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                             <span className="font-bold text-[#0F1D36]">
                               {owner?.name ?? 'لاعب'}
@@ -389,7 +358,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                 <span className="font-bold text-[#1D4ED8]">إجابتك</span>
                               </>
                             )}
-                            {isMatchedDuplicate && (
+                            {isMatchedDuplicate && !isRejected && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="inline-flex items-center gap-1 font-bold text-amber-700">
@@ -410,8 +379,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                           </div>
 
                           <p
-                            className={`mt-1 font-display text-lg font-extrabold break-words ${
-                              entry.isEmpty ? 'text-slate-400 font-medium text-base' : 'text-[#0F1D36]'
+                            className={`mt-0.5 font-display text-lg font-extrabold break-words transition-colors ${
+                              entry.isEmpty
+                                ? 'text-slate-400 font-medium text-base'
+                                : isRejected
+                                  ? 'text-red-500/80 line-through decoration-2'
+                                  : 'text-[#0F1D36]'
                             }`}
                           >
                             {entry.isEmpty ? 'لم يكتب إجابة (0 نقطة)' : entry.rawText}
@@ -419,59 +392,41 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         </div>
                       </div>
 
-                      {/* Host-Only Approval Controls / Guest Live Status */}
+                      {/* Host-Only Reject Toggle (X) / Guest Live Status */}
                       <div className="flex items-center gap-2 shrink-0">
                         {entry.isEmpty ? (
-                          <span className="text-xs font-bold text-slate-400">
-                            فارغة · 0 نقطة
+                          <span className="text-xs font-bold text-slate-400 whitespace-nowrap">
+                            فارغة · 0
                           </span>
                         ) : isHost ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={finalizing}
-                              aria-pressed={hostDecision === true}
-                              onClick={() => handleVote(answerKey, true)}
-                              aria-label={`اعتماد إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`}
-                              className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors touch-manipulation cursor-pointer disabled:opacity-60 ${
-                                hostDecision === true
-                                  ? 'bg-emerald-600 text-white border-2 border-emerald-700 shadow-sm'
-                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-2 border-emerald-300'
-                              }`}
-                            >
-                              <ThumbsUp className="w-4 h-4" aria-hidden="true" />
-                              <span>{hostDecision === true ? 'معتمدة ✓' : 'صحيحة'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={finalizing}
-                              aria-pressed={hostDecision === false}
-                              onClick={() => handleVote(answerKey, false)}
-                              aria-label={`رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`}
-                              className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors touch-manipulation cursor-pointer disabled:opacity-60 ${
-                                hostDecision === false
-                                  ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm'
-                                  : 'bg-white hover:bg-red-50 text-red-700 border-2 border-red-300'
-                              }`}
-                            >
-                              <ThumbsDown className="w-4 h-4" aria-hidden="true" />
-                              <span>{hostDecision === false ? 'مرفوضة ✕' : 'مرفوضة'}</span>
-                            </button>
-                          </>
-                        ) : hostDecision === true ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold">
-                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                            <span>اعتمدها المضيف</span>
-                          </span>
-                        ) : hostDecision === false ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-bold">
+                          <button
+                            type="button"
+                            disabled={finalizing}
+                            aria-pressed={isRejected}
+                            onClick={() => handleVote(answerKey, isRejected)}
+                            aria-label={
+                              isRejected
+                                ? `إلغاء رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
+                                : `رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
+                            }
+                            title={isRejected ? 'إلغاء الرفض' : 'رفض الإجابة'}
+                            className={`w-11 h-11 rounded-full inline-flex items-center justify-center transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
+                              isRejected
+                                ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm ring-2 ring-red-200'
+                                : 'bg-white hover:bg-red-50 text-red-600 border-2 border-red-500'
+                            }`}
+                          >
+                            <X className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
+                          </button>
+                        ) : isRejected ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-bold whitespace-nowrap">
                             <XCircle className="w-4 h-4" aria-hidden="true" />
-                            <span>رفضها المضيف</span>
+                            <span>مرفوضة</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
-                            <Clock className="w-4 h-4" aria-hidden="true" />
-                            <span>بانتظار اعتماد المضيف</span>
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold whitespace-nowrap">
+                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                            <span>مقبولة</span>
                           </span>
                         )}
                       </div>
@@ -502,7 +457,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             ) : (
               <>
                 <Check className="w-5 h-5" aria-hidden="true" />
-                <span>إنهاء المراجعة وعرض النقاط</span>
+                <span>اعتماد المراجعة وعرض النقاط</span>
               </>
             )}
           </button>

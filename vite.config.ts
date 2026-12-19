@@ -56,7 +56,12 @@ export default defineConfig(() => {
               urlPattern: ({ url }) =>
                 url.pathname.startsWith('/api/') ||
                 url.pathname.startsWith('/__/auth/') ||
-                url.pathname.startsWith('/__/firebase/'),
+                url.pathname.startsWith('/__/firebase/') ||
+                url.hostname === 'firestore.googleapis.com' ||
+                url.hostname === 'identitytoolkit.googleapis.com' ||
+                url.hostname === 'securetoken.googleapis.com' ||
+                url.hostname === 'firebase.googleapis.com' ||
+                url.hostname === 'firebaseinstallations.googleapis.com',
               handler: 'NetworkOnly',
             },
             {

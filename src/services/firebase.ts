@@ -29,7 +29,7 @@ function createResilientFirestore(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         localCache: memoryLocalCache(),
       },
       firebaseConfig.firestoreDatabaseId,
@@ -196,20 +196,85 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection(): Promise<void> {
+function hasValidFirebaseConfig(): boolean {
+  const { projectId, apiKey, appId, firestoreDatabaseId } = firebaseConfig;
+  if (!projectId || !apiKey || !appId || !firestoreDatabaseId) {
+    return false;
+  }
+  return projectId !== 'remixed-project-id';
+}
+
+function isOfflineOrUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '').toLowerCase() : '';
+  const msg = 'message' in error ? String((error as { message?: unknown }).message ?? '').toLowerCase() : '';
+  return code === 'unavailable' || msg.includes('the client is offline') || msg.includes('offline');
+}
+
+let connectionCheckStarted = false;
+
+async function testConnection(retried = false): Promise<void> {
+  if (!hasValidFirebaseConfig()) {
+    console.error('Please check your Firebase configuration.');
+    return;
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => void testConnection(), { once: true });
+      window.addEventListener('online', () => void testConnection(false), { once: true });
     }
     return;
   }
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'visible') {
+          void testConnection(false);
+        }
+      },
+      { once: true },
+    );
+    return;
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+        : '';
+    // A permission-denied response proves Cloud Firestore is reachable and security rules are active.
+    if (code === 'permission-denied') {
+      return;
+    }
+    if (isOfflineOrUnavailableError(error)) {
+      if (!retried && typeof window !== 'undefined') {
+        window.setTimeout(() => void testConnection(true), 2500);
+        return;
+      }
+      console.warn(
+        'Firestore is temporarily unreachable from this network; the client will reconnect automatically when connectivity improves.',
+      );
     }
   }
 }
 
-void testConnection();
+function scheduleConnectionCheck(): void {
+  if (connectionCheckStarted) return;
+  connectionCheckStarted = true;
+  if (typeof window === 'undefined') {
+    void testConnection();
+    return;
+  }
+  const run = () => {
+    window.setTimeout(() => void testConnection(), 250);
+  };
+  if (document.readyState === 'complete') {
+    run();
+  } else {
+    window.addEventListener('load', run, { once: true });
+  }
+}
+
+scheduleConnectionCheck();

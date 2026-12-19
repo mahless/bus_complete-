@@ -1296,17 +1296,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Non-intrusive Event Toast anchored at bottom clear of headings */}
-      {toastMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-bold shadow-xl border border-amber-400/50"
-        >
-          {toastMessage}
-        </div>
-      )}
-
       {/* Main Active Screen */}
       <main className="flex-1 flex flex-col">
         {(view === 'home' || (view === 'room' && (!room || !activeCreds))) && (
@@ -1473,6 +1462,17 @@ export default function App() {
       />
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
+
+      {/* Global Event & Alert Toast layered above all modals and overlays */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-bold shadow-2xl border border-amber-400/60"
+        >
+          {toastMessage}
+        </div>
+      )}
     </div>
   );
 }
