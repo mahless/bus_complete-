@@ -190,7 +190,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         }`}
                       >
                         <PlayerAvatar avatarId={opt.id} size={38} />
-                        <span className="text-[11px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
+                        <span className="text-[10px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
                           {opt.label}
                         </span>
                       </button>

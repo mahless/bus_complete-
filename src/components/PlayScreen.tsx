@@ -263,6 +263,25 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [timerExpired, setTimerExpired] = useState(false);
+  const headerCardRef = useRef<HTMLElement | null>(null);
+  const [headerCardHeight, setHeaderCardHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (drawPhase !== 'done') return;
+    const el = headerCardRef.current;
+    if (!el) return;
+    const update = () => {
+      const nextHeight = Math.ceil(el.getBoundingClientRect().height);
+      if (nextHeight > 0) {
+        setHeaderCardHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      }
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [drawPhase, round?.letter, hasSavedDraft]);
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -611,11 +630,14 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pb-24 sm:pb-12">
-      {/* Sticky Round Letter & Server-Authoritative Timer Card attached flush to the header */}
-      <section
-        data-testid="round-header-card"
-        className="sticky top-14 z-20 bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
-      >
+      {/* Fixed Round Letter & Server-Authoritative Timer Card pinned flush beneath the fixed header */}
+      <div className="fixed top-14 inset-x-0 z-20 pointer-events-none">
+        <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pointer-events-auto">
+          <section
+            ref={headerCardRef}
+            data-testid="round-header-card"
+            className="bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
+          >
         <div className="flex items-center gap-4 sm:gap-5">
           {/* Sculpted Giant Arabic Letter Plaque */}
           <div
@@ -658,7 +680,16 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
           serverOffsetMs={serverOffsetMs}
           onExpiredChange={handleExpiredChange}
         />
-      </section>
+          </section>
+        </div>
+      </div>
+
+      {/* Exact spacer matching the fixed round header card height */}
+      <div
+        aria-hidden="true"
+        className={headerCardHeight ? undefined : 'h-[113px] sm:h-[133px]'}
+        style={headerCardHeight ? { height: `${headerCardHeight}px` } : undefined}
+      />
 
       {/* Category Answer Cards Grid (2 side-by-side columns on mobile & desktop) */}
       <section aria-label="حقول الإجابات" className="mt-3.5 sm:mt-5 animate-view-enter">

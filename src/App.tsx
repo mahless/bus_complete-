@@ -1316,7 +1316,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-canvas-grid flex flex-col">
       {/* Compact Top Bar (<= 56px height) */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 border-b border-[#0F1D36]/12">
+      <header className="fixed top-0 inset-x-0 z-30 h-14 bg-white border-b border-[#0F1D36]/12">
         <div className="mx-auto w-full max-w-6xl h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand Logo */}
           <BrandLogo />
@@ -1368,7 +1368,7 @@ export default function App() {
       </header>
 
       {/* Main Active Screen */}
-      <main className="flex-1 flex flex-col">
+      <main className="flex-1 flex flex-col pt-14">
         {(view === 'home' || (view === 'room' && (!room || !activeCreds))) && (
           <HomeScreen
             profile={profile}

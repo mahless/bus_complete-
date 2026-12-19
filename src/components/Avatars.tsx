@@ -11,9 +11,9 @@ export interface AvatarOption {
 export const AVATAR_OPTIONS: AvatarOption[] = [
   { id: 'bus_captain', label: 'الكابتن', bg: '#DBEAFE', accent: '#1D4ED8' },
   { id: 'desert_fox', label: 'الثعلب', bg: '#FEF3C7', accent: '#D97706' },
-  { id: 'falcon', label: 'الصقر', bg: '#E0E7FF', accent: '#4338CA' },
+  { id: 'falcon', label: 'عنكبوت', bg: '#FEE2E2', accent: '#DC2626' },
   { id: 'jasmine', label: 'ياسمين', bg: '#FCE7F3', accent: '#BE185D' },
-  { id: 'nile_cat', label: 'قط النيل', bg: '#D1FAE5', accent: '#047857' },
+  { id: 'nile_cat', label: 'باتمان', bg: '#E2E8F0', accent: '#0F1D36' },
   { id: 'compass', label: 'البوصلة', bg: '#CCFBF1', accent: '#0F766E' },
 ];
 
@@ -62,11 +62,41 @@ export const PlayerAvatar: React.FC<{
         )}
         {resolvedId === 'falcon' && (
           <>
-            <path d="M9 17L24 10L39 17L34 36L24 40L14 36L9 17Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.5" strokeLinejoin="round" />
-            <path d="M15 21L24 17L33 21L30 33L24 36L18 33L15 21Z" fill="#FFFFFF" />
-            <path d="M24 26L20 32L24 34L28 32L24 26Z" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2" strokeLinejoin="round" />
-            <circle cx="19" cy="23" r="2" fill="#0F1D36" />
-            <circle cx="29" cy="23" r="2" fill="#0F1D36" />
+            <path
+              d="M24 9C16.2 9 11.5 14.5 11.5 23C11.5 32.2 17 39 24 39C31 39 36.5 32.2 36.5 23C36.5 14.5 31.8 9 24 9Z"
+              fill={meta.accent}
+              stroke="#0F1D36"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            />
+            {/* Classic mask web lines */}
+            <path
+              d="M24 9V39M13.5 16L24 23.5L34.5 16M12.2 30L24 24L35.8 30"
+              stroke="#0F1D36"
+              strokeWidth="1.25"
+              strokeLinecap="round"
+            />
+            <path
+              d="M17.5 11.8Q24 16.5 30.5 11.8M17 35.8Q24 30.2 31 35.8"
+              stroke="#0F1D36"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+            />
+            {/* Iconic angled white eyes with dark rim */}
+            <path
+              d="M14.8 19.6Q18.8 18.2 22.6 24Q19 27.6 15.2 25.4Q14 23 14.8 19.6Z"
+              fill="#FFFFFF"
+              stroke="#0F1D36"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M33.2 19.6Q29.2 18.2 25.4 24Q29 27.6 32.8 25.4Q34 23 33.2 19.6Z"
+              fill="#FFFFFF"
+              stroke="#0F1D36"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
           </>
         )}
         {resolvedId === 'jasmine' && (
@@ -81,12 +111,34 @@ export const PlayerAvatar: React.FC<{
         )}
         {resolvedId === 'nile_cat' && (
           <>
-            <path d="M13 11L20 18H12L13 11Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
-            <path d="M35 11L28 18H36L35 11Z" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.2" strokeLinejoin="round" />
-            <rect x="12" y="17" width="24" height="21" rx="10" fill={meta.accent} stroke="#0F1D36" strokeWidth="2.5" />
-            <circle cx="19" cy="25" r="2.2" fill="#FFFFFF" />
-            <circle cx="29" cy="25" r="2.2" fill="#FFFFFF" />
-            <path d="M21 31Q24 34 27 31" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+            <path
+              d="M13 8L18 18H30L35 8L36 27C36 34.5 30.5 39 24 39C17.5 39 12 34.5 12 27L13 8Z"
+              fill="#1E293B"
+              stroke="#0F1D36"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M16.5 23.5L22.2 26L17.2 27.4Z"
+              fill="#FFFFFF"
+            />
+            <path
+              d="M31.5 23.5L25.8 26L30.8 27.4Z"
+              fill="#FFFFFF"
+            />
+            <path
+              d="M17.5 31.2Q24 30.2 30.5 31.2L29.2 36.2Q24 38.6 18.8 36.2Z"
+              fill="#FDE68A"
+              stroke="#0F1D36"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M21 34.3H27"
+              stroke="#0F1D36"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
           </>
         )}
         {resolvedId === 'compass' && (
