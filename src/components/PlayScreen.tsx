@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, OctagonAlert, Save, Sparkles } from 'lucide-
 import { doesAnswerStartWithLetter, PLAYABLE_ARABIC_LETTERS } from '../engine/arabic.ts';
 import type { Category, PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
+import { useVisualViewportLock } from '../hooks/useVisualViewportLock.ts';
 import { loadRoundDrafts, saveRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
 
@@ -117,6 +118,7 @@ interface CategoryInputCardProps {
   registerInput: (categoryId: string, el: HTMLInputElement | null) => void;
   onChange: (categoryId: string, value: string) => void;
   onEnterKey: (index: number) => void;
+  onFocus: (categoryId: string) => void;
   onBlur: () => void;
 }
 
@@ -134,6 +136,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
     registerInput,
     onChange,
     onEnterKey,
+    onFocus,
     onBlur,
   }) => {
     const trimmed = value.trim();
@@ -201,6 +204,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
               onEnterKey(index);
             }
           }}
+          onFocus={() => onFocus(cat.id)}
           onBlur={onBlur}
           className="w-full min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:text-xs sm:placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
         />
@@ -263,25 +267,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [timerExpired, setTimerExpired] = useState(false);
-  const headerCardRef = useRef<HTMLElement | null>(null);
-  const [headerCardHeight, setHeaderCardHeight] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (drawPhase !== 'done') return;
-    const el = headerCardRef.current;
-    if (!el) return;
-    const update = () => {
-      const nextHeight = Math.ceil(el.getBoundingClientRect().height);
-      if (nextHeight > 0) {
-        setHeaderCardHeight((prev) => (prev === nextHeight ? prev : nextHeight));
-      }
-    };
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [drawPhase, round?.letter, hasSavedDraft]);
+  const { isKeyboardOpen } = useVisualViewportLock(drawPhase === 'done' && Boolean(round));
 
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -297,6 +283,8 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
   const categoriesRef = useRef(room.settings.categories);
   categoriesRef.current = room.settings.categories;
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const focusScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const registerInput = useCallback((categoryId: string, el: HTMLInputElement | null) => {
     if (el) {
@@ -514,6 +502,51 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     flushAllNow(false);
   }, [flushAllNow]);
 
+  const scrollFieldIntoScroller = useCallback((categoryId: string, delayMs = 0) => {
+    if (focusScrollTimerRef.current) {
+      clearTimeout(focusScrollTimerRef.current);
+      focusScrollTimerRef.current = null;
+    }
+    const performScroll = () => {
+      const scroller = scrollerRef.current;
+      const input = inputRefs.current[categoryId];
+      if (!scroller || !input) return;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const card = input.closest('.ticket-surface') ?? input;
+      const cardRect = card.getBoundingClientRect();
+      const padding = 12;
+      if (cardRect.bottom > scrollerRect.bottom - padding) {
+        scroller.scrollTop += cardRect.bottom - (scrollerRect.bottom - padding);
+      } else if (cardRect.top < scrollerRect.top + padding) {
+        scroller.scrollTop -= scrollerRect.top + padding - cardRect.top;
+      }
+      if (window.scrollY !== 0) {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    };
+    if (delayMs > 0) {
+      focusScrollTimerRef.current = setTimeout(performScroll, delayMs);
+    } else {
+      window.requestAnimationFrame(performScroll);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (focusScrollTimerRef.current) {
+        clearTimeout(focusScrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleFieldFocus = useCallback(
+    (categoryId: string) => {
+      // Let soft keyboard finish resizing before centering inside the inner scroller only
+      scrollFieldIntoScroller(categoryId, 180);
+    },
+    [scrollFieldIntoScroller],
+  );
+
   const handleEnterKey = useCallback(
     (index: number) => {
       if (isLockedRef.current) return;
@@ -522,7 +555,8 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       if (nextCat) {
         const nextInput = inputRefs.current[nextCat.id];
         if (nextInput && !nextInput.disabled) {
-          nextInput.focus();
+          nextInput.focus({ preventScroll: true });
+          scrollFieldIntoScroller(nextCat.id, 0);
           return;
         }
       }
@@ -533,7 +567,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       }
       flushAllNow(false);
     },
-    [flushAllNow],
+    [flushAllNow, scrollFieldIntoScroller],
   );
 
   const handleExpiredChange = useCallback(
@@ -628,113 +662,131 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
     );
   }
 
+  const buzzerButton = (
+    <button
+      type="button"
+      onClick={handleAutobusClick}
+      disabled={isLocked || submitting || filledCount === 0}
+      className="w-full sm:w-auto sm:min-w-[280px] min-h-[50px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] font-display font-black text-base sm:text-lg flex items-center justify-center gap-2.5 whitespace-nowrap btn-tactile"
+    >
+      <OctagonAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
+      <span>
+        {isLocked
+          ? 'تم إغلاق الجولة...'
+          : submitting
+            ? 'جارٍ إيقاف الجولة...'
+            : 'أوتوبيس كومبليت!'}
+      </span>
+    </button>
+  );
+
   return (
-    <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pb-24 sm:pb-12">
-      {/* Fixed Round Letter & Server-Authoritative Timer Card pinned flush beneath the fixed header */}
-      <div className="fixed top-14 inset-x-0 z-20 pointer-events-none">
-        <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pointer-events-auto">
-          <section
-            ref={headerCardRef}
-            data-testid="round-header-card"
-            className="bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
-          >
-        <div className="flex items-center gap-4 sm:gap-5">
-          {/* Sculpted Giant Arabic Letter Plaque */}
-          <div
-            data-testid="round-letter-tile"
-            className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] shadow-[0_4px_0_#0F1D36] flex items-center justify-center shrink-0 select-none"
-          >
-            <span className="font-display text-5xl sm:text-6xl font-black text-[#0F1D36] leading-none">
-              {round.letter}
-            </span>
-          </div>
-          <div>
-            <p className="text-xs sm:text-sm font-bold text-slate-500 leading-tight">
-              الجولة {round.roundNumber} من {room.settings.totalRounds}
-            </p>
-            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] leading-tight mt-0.5">
-              حرف الجولة: {round.letter}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 leading-tight mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5">
-              <span>
-                أجبت على <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> من{' '}
-                <strong className="font-mono-num text-[#0F1D36]">{totalCategories}</strong>
+    <div
+      data-testid="play-viewport-shell"
+      className="fixed inset-x-0 z-20 flex flex-col bg-canvas-grid"
+      style={{
+        top: 'calc(var(--vv-offset-top, 0px) + 56px)',
+        height: 'calc(var(--vv-height, 100dvh) - 56px)',
+      }}
+    >
+      {/* Non-scrolling Round Letter & Timer Card locked flush beneath the fixed header */}
+      <div className="flex-none mx-auto w-full max-w-5xl px-3 sm:px-6 touch-none">
+        <section
+          data-testid="round-header-card"
+          className="bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
+        >
+          <div className="flex items-center gap-4 sm:gap-5">
+            {/* Sculpted Giant Arabic Letter Plaque */}
+            <div
+              data-testid="round-letter-tile"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] shadow-[0_4px_0_#0F1D36] flex items-center justify-center shrink-0 select-none"
+            >
+              <span className="font-display text-5xl sm:text-6xl font-black text-[#0F1D36] leading-none">
+                {round.letter}
               </span>
-              {hasSavedDraft && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                    <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                    محفوظ تلقائيًا
-                  </span>
-                </>
-              )}
-            </p>
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-slate-500 leading-tight">
+                الجولة {round.roundNumber} من {room.settings.totalRounds}
+              </p>
+              <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] leading-tight mt-0.5">
+                حرف الجولة: {round.letter}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 leading-tight mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                <span>
+                  أجبت على <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> من{' '}
+                  <strong className="font-mono-num text-[#0F1D36]">{totalCategories}</strong>
+                </span>
+                {hasSavedDraft && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                      محفوظ تلقائيًا
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {/* Isolated Visual Circular Timer */}
-        <RoundTimerBadge
-          endsAt={round.endsAt}
-          durationSec={round.durationSec || 120}
-          serverOffsetMs={serverOffsetMs}
-          onExpiredChange={handleExpiredChange}
-        />
-          </section>
-        </div>
+          {/* Isolated Visual Circular Timer */}
+          <RoundTimerBadge
+            endsAt={round.endsAt}
+            durationSec={round.durationSec || 120}
+            serverOffsetMs={serverOffsetMs}
+            onExpiredChange={handleExpiredChange}
+          />
+        </section>
       </div>
 
-      {/* Exact spacer matching the fixed round header card height */}
+      {/* Independent Scrollable Answers Area — header & round card NEVER move while typing/scrolling */}
       <div
-        aria-hidden="true"
-        className={headerCardHeight ? undefined : 'h-[113px] sm:h-[133px]'}
-        style={headerCardHeight ? { height: `${headerCardHeight}px` } : undefined}
-      />
+        ref={scrollerRef}
+        data-testid="play-answers-scroller"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+      >
+        <div className="mx-auto w-full max-w-5xl px-3 sm:px-6 pt-3.5 sm:pt-5 pb-6 animate-view-enter">
+          <section aria-label="حقول الإجابات">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+              {room.settings.categories.map((cat, idx) => (
+                <CategoryInputCard
+                  key={cat.id}
+                  cat={cat}
+                  index={idx}
+                  letter={round.letter}
+                  value={answers[cat.id] ?? ''}
+                  isLocked={isLocked}
+                  isLast={idx === totalCategories - 1}
+                  registerInput={registerInput}
+                  onChange={handleFieldChange}
+                  onEnterKey={handleEnterKey}
+                  onFocus={handleFieldFocus}
+                  onBlur={handleBlurFlush}
+                />
+              ))}
+            </div>
+          </section>
 
-      {/* Category Answer Cards Grid (2 side-by-side columns on mobile & desktop) */}
-      <section aria-label="حقول الإجابات" className="mt-3.5 sm:mt-5 animate-view-enter">
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-          {room.settings.categories.map((cat, idx) => (
-            <CategoryInputCard
-              key={cat.id}
-              cat={cat}
-              index={idx}
-              letter={round.letter}
-              value={answers[cat.id] ?? ''}
-              isLocked={isLocked}
-              isLast={idx === totalCategories - 1}
-              registerInput={registerInput}
-              onChange={handleFieldChange}
-              onEnterKey={handleEnterKey}
-              onBlur={handleBlurFlush}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* Desktop Inline Buzzer & Mobile Sticky Bottom Action Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-white border-t border-slate-200 sm:static sm:bg-transparent sm:border-0 sm:p-0 sm:mt-6">
-        <div className="mx-auto max-w-5xl flex items-center justify-between gap-3">
-          <div className="hidden sm:block text-sm text-slate-600">
-            أول لاعب يضغط الزر يوقف الجولة فورًا ويقفل الإجابات عند الجميع.
+          {/* Desktop inline buzzer */}
+          <div className="hidden sm:flex items-center justify-between gap-3 mt-6">
+            <div className="text-sm text-slate-600">
+              أول لاعب يضغط الزر يوقف الجولة فورًا ويقفل الإجابات عند الجميع.
+            </div>
+            {buzzerButton}
           </div>
-          <button
-            type="button"
-            onClick={handleAutobusClick}
-            disabled={isLocked || submitting || filledCount === 0}
-            className="w-full sm:w-auto sm:min-w-[280px] min-h-[50px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] font-display font-black text-base sm:text-lg flex items-center justify-center gap-2.5 whitespace-nowrap btn-tactile"
-          >
-            <OctagonAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
-            <span>
-              {isLocked
-                ? 'تم إغلاق الجولة...'
-                : submitting
-                  ? 'جارٍ إيقاف الجولة...'
-                  : 'أوتوبيس كومبليت!'}
-            </span>
-          </button>
+
+          {/* Mobile inline buzzer while soft keyboard is open so typing keeps maximum space */}
+          {isKeyboardOpen && <div className="sm:hidden mt-4">{buzzerButton}</div>}
         </div>
       </div>
+
+      {/* Mobile Bottom Action Bar pinned when soft keyboard is closed */}
+      {!isKeyboardOpen && (
+        <div className="flex-none sm:hidden p-3 bg-white border-t border-slate-200 touch-none">
+          {buzzerButton}
+        </div>
+      )}
     </div>
   );
 };

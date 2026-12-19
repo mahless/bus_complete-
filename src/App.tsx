@@ -1316,7 +1316,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-canvas-grid flex flex-col">
       {/* Compact Top Bar (<= 56px height) */}
-      <header className="fixed top-0 inset-x-0 z-30 h-14 bg-white border-b border-[#0F1D36]/12">
+      <header
+        className="fixed inset-x-0 z-30 h-14 bg-white border-b border-[#0F1D36]/12 touch-none"
+        style={{ top: 'var(--vv-offset-top, 0px)' }}
+      >
         <div className="mx-auto w-full max-w-6xl h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Brand Logo */}
           <BrandLogo />
