@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Clock,
   Copy,
   DoorOpen,
+  History,
   Loader2,
   LogIn,
   LogOut,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { PublicRoomState, SessionCredentials } from '../engine/types.ts';
 import type { ActiveRoomSummary } from '../services/firestoreRoomClient.ts';
+import type { RoomActivityLogEntry, RoomActivityPhase } from '../services/roomActivityLog.ts';
 
 interface ReturnControlModalProps {
   isOpen: boolean;
@@ -36,9 +39,18 @@ interface ReturnControlModalProps {
   onEnterRoom: (room: ActiveRoomSummary) => void;
   onSignIn: () => void;
   onSignOut: () => void;
+  isOwnerAdmin?: boolean;
+  ownerUid?: string | null;
+  activityLogs?: RoomActivityLogEntry[];
+  activityLogsLoading?: boolean;
+  deletingActivityCode?: string | null;
+  clearingActivityLogs?: boolean;
+  onRefreshActivityLogs?: () => void;
+  onDeleteActivityLog?: (roomCode: string) => void;
+  onClearActivityLogs?: () => void;
 }
 
-function getPhaseLabel(phase: PublicRoomState['phase']): string {
+function getPhaseLabel(phase: RoomActivityPhase): string {
   switch (phase) {
     case 'lobby':
       return 'غرفة انتظار';
@@ -50,6 +62,21 @@ function getPhaseLabel(phase: PublicRoomState['phase']): string {
       return 'نتائج الجولة';
     case 'finished':
       return 'انتهت المباراة';
+    case 'closed':
+      return 'أُغلقت';
+  }
+}
+
+function formatArabicDateTime(ms: number): string {
+  try {
+    return new Intl.DateTimeFormat('ar-EG', {
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toLocaleString();
   }
 }
 
@@ -74,10 +101,27 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
   onEnterRoom,
   onSignIn,
   onSignOut,
+  isOwnerAdmin = false,
+  ownerUid = null,
+  activityLogs = [],
+  activityLogsLoading = false,
+  deletingActivityCode = null,
+  clearingActivityLogs = false,
+  onRefreshActivityLogs,
+  onDeleteActivityLog,
+  onClearActivityLogs,
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<'all' | 'without_me'>('all');
+  const [confirmClearLogs, setConfirmClearLogs] = useState(false);
 
   if (!isOpen) return null;
+
+  const withoutOwnerLogs = ownerUid
+    ? activityLogs.filter((entry) => !entry.memberUids.includes(ownerUid))
+    : activityLogs;
+  const visibleActivityLogs =
+    activityFilter === 'without_me' ? withoutOwnerLogs : activityLogs;
 
   const activeCode = activeRoom?.code ?? savedSession?.roomCode ?? null;
 
@@ -317,6 +361,182 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
               </p>
             )}
           </section>
+
+          {/* Owner-Only Persistent Room Activity Log */}
+          {isOwnerAdmin && (
+            <section aria-label="سجل الاستخدام" className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <History className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                  <h3 className="text-xs font-extrabold text-[#0F1D36] truncate">
+                    سجل الاستخدام ({activityLogs.length})
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onRefreshActivityLogs && (
+                    <button
+                      type="button"
+                      onClick={onRefreshActivityLogs}
+                      disabled={activityLogsLoading}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${activityLogsLoading ? 'animate-spin' : ''}`} />
+                      <span>تحديث</span>
+                    </button>
+                  )}
+                  {activityLogs.length > 0 && onClearActivityLogs && !confirmClearLogs && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearLogs(true)}
+                      disabled={clearingActivityLogs}
+                      className="text-xs font-bold text-red-600 hover:underline disabled:opacity-50"
+                    >
+                      مسح الكل
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {confirmClearLogs && onClearActivityLogs && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs">
+                  <span className="font-bold text-red-800">تأكيد مسح كل السجل؟</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearLogs(false)}
+                      disabled={clearingActivityLogs}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClearLogs(false);
+                        onClearActivityLogs();
+                      }}
+                      disabled={clearingActivityLogs}
+                      className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold disabled:opacity-50"
+                    >
+                      {clearingActivityLogs ? 'جاري المسح...' : 'مسح'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activityLogs.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActivityFilter('all')}
+                    aria-pressed={activityFilter === 'all'}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-colors ${
+                      activityFilter === 'all'
+                        ? 'bg-[#0F1D36] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    الكل ({activityLogs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivityFilter('without_me')}
+                    aria-pressed={activityFilter === 'without_me'}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-colors ${
+                      activityFilter === 'without_me'
+                        ? 'bg-amber-500 text-[#0F1D36]'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    بدونك ({withoutOwnerLogs.length})
+                  </button>
+                </div>
+              )}
+
+              {activityLogsLoading && activityLogs.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+                  <span>جاري تحميل سجل الاستخدام...</span>
+                </div>
+              ) : visibleActivityLogs.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 text-center text-xs text-slate-500">
+                  {activityFilter === 'without_me'
+                    ? 'لا توجد غرف استُخدمت بدونك حتى الآن.'
+                    : 'لا توجد غرف مسجّلة في السجل حتى الآن.'}
+                </div>
+              ) : (
+                <ul className="space-y-2 max-h-60 overflow-y-auto pl-0.5">
+                  {visibleActivityLogs.map((entry) => {
+                    const playedWithoutOwner = ownerUid
+                      ? !entry.memberUids.includes(ownerUid)
+                      : false;
+                    const isDeleting = deletingActivityCode === entry.roomCode;
+                    return (
+                      <li
+                        key={entry.roomCode}
+                        className={`rounded-xl border p-3 space-y-1.5 ${
+                          playedWithoutOwner
+                            ? 'border-amber-300 bg-amber-50/60'
+                            : 'border-slate-200 bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                              <span className="font-mono-num text-sm font-black tracking-wider text-[#0F1D36]">
+                                {entry.roomCode}
+                              </span>
+                              <span className="text-[11px] font-bold text-slate-600">
+                                {getPhaseLabel(entry.phase)}
+                                {entry.roundsPlayed > 0 ? ` · ${entry.roundsPlayed} جولة` : ''}
+                              </span>
+                              {playedWithoutOwner && (
+                                <span className="text-[10px] font-extrabold text-amber-900 bg-amber-200/80 px-1.5 py-0.5 rounded-md">
+                                  بدونك
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {onDeleteActivityLog && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteActivityLog(entry.roomCode)}
+                              disabled={isDeleting || clearingActivityLogs}
+                              aria-label={`حذف سجل الغرفة ${entry.roomCode}`}
+                              className="inline-flex items-center justify-center min-h-[30px] min-w-[30px] rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+                            >
+                              {isDeleting ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#0F1D36]">
+                          <span className="font-extrabold">المضيف:</span>{' '}
+                          <span className="font-bold">{entry.hostName}</span>
+                        </p>
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          <span className="font-extrabold text-[#0F1D36]">اللاعبون:</span>{' '}
+                          {entry.playerNames.length > 0
+                            ? entry.playerNames.join('، ')
+                            : entry.hostName}
+                        </p>
+                        <p className="flex items-center gap-1 text-[11px] text-slate-500">
+                          <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>{formatArabicDateTime(entry.updatedAtMs)}</span>
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                هذا السجل مرئي لحسابك فقط ومحمي من الوصول إليه من أي جهاز أو حساب آخر.
+              </p>
+            </section>
+          )}
 
           {/* Account & Sign Out Section */}
           <section aria-label="الحساب" className="pt-3 border-t border-slate-200">

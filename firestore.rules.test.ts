@@ -59,4 +59,16 @@ test('firestore.rules exists and enforces all Eight Pillars invariants', () => {
   assert.match(rules, /allow list: if isSignedIn\(\) && request\.auth\.uid in resource\.data\.memberUids;/);
   assert.match(rules, /request\.time > existing\(\)\.updatedAt \+ duration\.value\(55, 's'\)/);
   assert.match(rules, /allow delete: if isSignedIn\(\)\s*&& isValidRoomCode\(roomCode\)\s*&& existing\(\)\.hostUid == request\.auth\.uid;/);
+
+  // 11. Owner-only RoomActivityLog security invariants (append-only, zero non-admin reads)
+  assert.ok(blueprint.firestore['/roomActivityLogs/{roomCode}']);
+  assert.match(rules, /function isAdmin\(\)/);
+  assert.match(rules, /request\.auth\.token\.email == 'hazemwel@gmail\.com'/);
+  assert.match(rules, /match \/roomActivityLogs\/\{roomCode\}/);
+  assert.match(rules, /isValidRoomActivityLog\(incoming\(\), roomCode\)/);
+  assert.match(rules, /allow get: if isAdmin\(\) && isValidRoomCode\(roomCode\);/);
+  assert.match(rules, /allow list: if isAdmin\(\);/);
+  assert.match(rules, /allow delete: if isAdmin\(\) && isValidRoomCode\(roomCode\);/);
+  assert.match(rules, /incoming\(\)\.playerNames\.hasAll\(existing\(\)\.playerNames\)/);
+  assert.match(rules, /incoming\(\)\.memberUids\.hasAll\(existing\(\)\.memberUids\)/);
 });

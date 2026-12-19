@@ -296,6 +296,81 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RoomActivityLog": {
+      "title": "RoomActivityLog",
+      "description": "Persistent room usage record (host, participants, rounds, timestamps) readable and deletable exclusively by the app owner.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Invite code of the room matching the document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the current or last host."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Display name of the room host."
+        },
+        "playerNames": {
+          "type": "array",
+          "description": "Cumulative deduplicated display names of all players who entered this room (1 to 16)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Cumulative deduplicated Firebase Auth UIDs of all players who entered this room (1 to 16)."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["lobby", "playing", "reviewing", "results", "finished", "closed"],
+          "description": "Latest recorded lifecycle phase of the room."
+        },
+        "roundsPlayed": {
+          "type": "integer",
+          "description": "Number of completed rounds recorded in this room (0 to 50)."
+        },
+        "startedAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the room was first opened."
+        },
+        "lastActiveAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the most recent recorded activity."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the log was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest log update."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "playerNames",
+        "memberUids",
+        "phase",
+        "roundsPlayed",
+        "startedAtMs",
+        "lastActiveAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -318,6 +393,10 @@
     "/liveRooms/{roomCode}": {
       "schema": { "$ref": "#/entities/LiveRoom" },
       "description": "Direct real-time multiplayer rooms accessible by invite code with membership-enforced gameplay mutations."
+    },
+    "/roomActivityLogs/{roomCode}": {
+      "schema": { "$ref": "#/entities/RoomActivityLog" },
+      "description": "Owner-only persistent activity log of rooms created and played, preserving host and participant names even after rooms close."
     }
   }
 }

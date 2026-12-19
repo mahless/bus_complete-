@@ -9,8 +9,8 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -37,6 +37,12 @@ import {
 } from '../engine/voting.ts';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import type { ConnectionState } from './realtimeClient.ts';
+import {
+  buildInitialActivityLogData,
+  logActivityJoin,
+  logActivityUpdate,
+  ROOM_ACTIVITY_COLLECTION,
+} from './roomActivityLog.ts';
 import { loadRoundDrafts } from './sessionStorage.ts';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -314,7 +320,8 @@ export class FirestoreRoomClient {
 
     const path = `liveRooms/${code}`;
     try {
-      await setDoc(doc(db, 'liveRooms', code), {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'liveRooms', code), {
         code,
         hostUid: params.uid,
         memberUids: [params.uid],
@@ -323,6 +330,16 @@ export class FirestoreRoomClient {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      batch.set(
+        doc(db, ROOM_ACTIVITY_COLLECTION, code),
+        buildInitialActivityLogData({
+          roomCode: code,
+          hostUid: params.uid,
+          hostName: name,
+          nowMs: now,
+        }),
+      );
+      await batch.commit();
       return { ok: true, room: toPublicState(state) };
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
@@ -401,6 +418,14 @@ export class FirestoreRoomClient {
         }
 
         return state;
+      });
+
+      void logActivityJoin({
+        roomCode: code,
+        uid: params.uid,
+        playerName: name,
+        phase: resultState.phase,
+        roundsPlayed: resultState.completedRounds.length,
       });
 
       return { ok: true, room: toPublicState(resultState) };
@@ -964,6 +989,13 @@ export class FirestoreRoomClient {
         scoreResult: null,
       };
       state.phase = 'playing';
+    }).then((ok) => {
+      if (ok && this.activeRoomCode) {
+        void logActivityUpdate({
+          roomCode: this.activeRoomCode,
+          phase: 'playing',
+        });
+      }
     });
   }
 
@@ -1084,6 +1116,7 @@ export class FirestoreRoomClient {
     const ref = doc(db, 'liveRooms', code);
     try {
       let claimed = false;
+      let claimedHostName = '';
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists()) return;
@@ -1109,6 +1142,7 @@ export class FirestoreRoomClient {
             p.isReady = true;
             p.isOnline = true;
             p.lastSeenAt = now;
+            claimedHostName = p.name;
           }
         }
         state.updatedAt = now;
@@ -1120,6 +1154,13 @@ export class FirestoreRoomClient {
         });
         claimed = true;
       });
+      if (claimed) {
+        void logActivityUpdate({
+          roomCode: code,
+          hostUid: uid,
+          hostName: claimedHostName || undefined,
+        });
+      }
       return claimed;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : '';
@@ -1153,6 +1194,8 @@ export class FirestoreRoomClient {
     const queuedEntries = Object.entries(queuedVotes);
     this.pendingVotes = {};
 
+    let finalizedPhase: PublicRoomState['phase'] | undefined;
+    let finalizedRounds: number | undefined;
     const ok = await this.mutateRoom(
       (state, uid) => {
         if (state.hostId !== uid) return 'المضيف فقط يمكنه اعتماد الإجابات واحتساب النقاط.';
@@ -1174,12 +1217,22 @@ export class FirestoreRoomClient {
         }
 
         finalizeRoundScoreInPlace(state);
+        finalizedPhase = state.phase;
+        finalizedRounds = state.completedRounds.length;
       },
       7,
       {
         notifyOnFailure: 'تعذر اعتماد النتائج بسبب انقطاع مؤقت في الشبكة — اضغط الزر مجددًا.',
       },
     );
+
+    if (ok && this.activeRoomCode && finalizedPhase) {
+      void logActivityUpdate({
+        roomCode: this.activeRoomCode,
+        phase: finalizedPhase,
+        roundsPlayed: finalizedRounds,
+      });
+    }
 
     if (!ok && queuedEntries.length > 0) {
       for (const [k, v] of queuedEntries) {
@@ -1266,6 +1319,7 @@ export async function leaveFirestoreLiveRoom(
     });
 
     if (shouldDelete) {
+      await logActivityUpdate({ roomCode: code, phase: 'closed' });
       await deleteDoc(ref);
     }
     return { ok: true };
@@ -1311,6 +1365,7 @@ export async function deleteFirestoreLiveRoom(
   const code = normalizeCode(roomCode);
   if (code.length < 4) return { ok: false, error: 'رمز الغرفة غير صالح.' };
   try {
+    await logActivityUpdate({ roomCode: code, phase: 'closed' });
     await deleteDoc(doc(db, 'liveRooms', code));
     return { ok: true };
   } catch (error) {

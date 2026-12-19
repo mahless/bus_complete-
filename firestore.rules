@@ -20,6 +20,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'hazemwel@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -264,6 +268,64 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRoomActivityLog(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'playerNames',
+          'memberUids',
+          'phase',
+          'roundsPlayed',
+          'startedAtMs',
+          'lastActiveAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'playerNames',
+          'memberUids',
+          'phase',
+          'roundsPlayed',
+          'startedAtMs',
+          'lastActiveAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.roomCode == roomCode
+        && data.hostUid is string
+        && isValidId(data.hostUid)
+        && data.hostName is string
+        && data.hostName.size() >= 1
+        && data.hostName.size() <= 24
+        && data.playerNames is list
+        && data.playerNames.size() >= 1
+        && data.playerNames.size() <= 16
+        && data.playerNames[0] is string
+        && data.playerNames[0].size() >= 1
+        && data.playerNames[0].size() <= 24
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 16
+        && data.memberUids[0] is string
+        && isValidId(data.memberUids[0])
+        && data.phase is string
+        && data.phase in ['lobby', 'playing', 'reviewing', 'results', 'finished', 'closed']
+        && data.roundsPlayed is int
+        && data.roundsPlayed >= 0
+        && data.roundsPlayed <= 50
+        && data.startedAtMs is int
+        && data.startedAtMs > 0
+        && data.lastActiveAtMs is int
+        && data.lastActiveAtMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ==================== Collection Rules ====================
 
     match /users/{userId} {
@@ -478,6 +540,58 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isValidRoomCode(roomCode)
         && existing().hostUid == request.auth.uid;
+    }
+
+    match /roomActivityLogs/{roomCode} {
+      // Strictly owner-only read, list, and delete
+      allow get: if isAdmin() && isValidRoomCode(roomCode);
+      allow list: if isAdmin();
+      allow delete: if isAdmin() && isValidRoomCode(roomCode);
+
+      // Room creator logs the room atomically alongside liveRooms/{roomCode}
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoomActivityLog(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().phase == 'lobby'
+        && incoming().roundsPlayed == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/liveRooms/$(roomCode));
+
+      // Active room members can append new participants and progress; never erase names or UIDs
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidRoomActivityLog(incoming(), roomCode)
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().startedAtMs == existing().startedAtMs
+        && incoming().updatedAt == request.time
+        && incoming().playerNames.hasAll(existing().playerNames)
+        && incoming().memberUids.hasAll(existing().memberUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hostUid',
+          'hostName',
+          'playerNames',
+          'memberUids',
+          'phase',
+          'roundsPlayed',
+          'lastActiveAtMs',
+          'updatedAt'
+        ])
+        && (
+          (
+            exists(/databases/$(database)/documents/liveRooms/$(roomCode))
+            && request.auth.uid in get(/databases/$(database)/documents/liveRooms/$(roomCode)).data.memberUids
+          )
+          ||
+          (
+            existsAfter(/databases/$(database)/documents/liveRooms/$(roomCode))
+            && request.auth.uid in getAfter(/databases/$(database)/documents/liveRooms/$(roomCode)).data.memberUids
+          )
+        );
     }
   }
 }

@@ -45,6 +45,13 @@ import {
   listActiveFirestoreRooms,
   type ActiveRoomSummary,
 } from './services/firestoreRoomClient.ts';
+import {
+  clearRoomActivityLogs,
+  deleteRoomActivityLog,
+  isOwnerAdminEmail,
+  listRoomActivityLogs,
+  type RoomActivityLogEntry,
+} from './services/roomActivityLog.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
 import {
   clearActiveSession,
@@ -127,6 +134,10 @@ export default function App() {
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [deletingRoomCode, setDeletingRoomCode] = useState<string | null>(null);
+  const [activityLogs, setActivityLogs] = useState<RoomActivityLogEntry[]>([]);
+  const [activityLogsLoading, setActivityLogsLoading] = useState(false);
+  const [deletingActivityCode, setDeletingActivityCode] = useState<string | null>(null);
+  const [clearingActivityLogs, setClearingActivityLogs] = useState(false);
   const [syncingOwnAnswers, setSyncingOwnAnswers] = useState(false);
 
   // Read optional invite room code from URL (?room=CODE)
@@ -587,9 +598,69 @@ export default function App() {
     }
   }, []);
 
+  const isOwnerAdmin = isOwnerAdminEmail(cloudUser?.email, cloudUser?.isAnonymous);
+
+  useEffect(() => {
+    if (!isOwnerAdmin) {
+      setActivityLogs([]);
+    }
+  }, [isOwnerAdmin]);
+
+  const fetchActivityLogs = useCallback(async () => {
+    const user = cloudUserRef.current;
+    if (!isOwnerAdminEmail(user?.email, user?.isAnonymous)) {
+      setActivityLogs([]);
+      return;
+    }
+    setActivityLogsLoading(true);
+    try {
+      const items = await listRoomActivityLogs(30);
+      setActivityLogs(items);
+    } catch {
+      showToast('تعذر تحميل سجل الاستخدام الآن، حاول مجددًا.');
+    } finally {
+      setActivityLogsLoading(false);
+    }
+  }, [showToast]);
+
+  const handleDeleteActivityLog = async (roomCode: string) => {
+    if (!isOwnerAdmin || deletingActivityCode) return;
+    setDeletingActivityCode(roomCode);
+    try {
+      const ok = await deleteRoomActivityLog(roomCode);
+      if (ok) {
+        setActivityLogs((prev) => prev.filter((item) => item.roomCode !== roomCode));
+        showToast(`تم حذف سجل الغرفة (${roomCode}).`);
+      } else {
+        showToast('تعذر حذف السجل، حاول مجددًا.');
+      }
+    } finally {
+      setDeletingActivityCode(null);
+    }
+  };
+
+  const handleClearActivityLogs = async () => {
+    if (!isOwnerAdmin || clearingActivityLogs || activityLogs.length === 0) return;
+    setClearingActivityLogs(true);
+    try {
+      const ok = await clearRoomActivityLogs(activityLogs.map((item) => item.roomCode));
+      if (ok) {
+        setActivityLogs([]);
+        showToast('تم مسح سجل الاستخدام بنجاح.');
+      } else {
+        showToast('تعذر مسح سجل الاستخدام، حاول مجددًا.');
+      }
+    } finally {
+      setClearingActivityLogs(false);
+    }
+  };
+
   const handleOpenReturnModal = () => {
     setShowReturnModal(true);
     void fetchActiveRooms();
+    if (isOwnerAdminEmail(cloudUserRef.current?.email, cloudUserRef.current?.isAnonymous)) {
+      void fetchActivityLogs();
+    }
   };
 
   const handleSignOut = async () => {
@@ -1459,6 +1530,15 @@ export default function App() {
           void handleSignIn();
         }}
         onSignOut={() => void handleSignOut()}
+        isOwnerAdmin={isOwnerAdmin}
+        ownerUid={isOwnerAdmin ? cloudUser?.uid ?? null : null}
+        activityLogs={activityLogs}
+        activityLogsLoading={activityLogsLoading}
+        deletingActivityCode={deletingActivityCode}
+        clearingActivityLogs={clearingActivityLogs}
+        onRefreshActivityLogs={() => void fetchActivityLogs()}
+        onDeleteActivityLog={(code) => void handleDeleteActivityLog(code)}
+        onClearActivityLogs={() => void handleClearActivityLogs()}
       />
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
