@@ -68,26 +68,26 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
       {/* Winner or Round Completion Banner */}
       <section
-        className={`rounded-3xl p-6 sm:p-8 mb-6 border-2 border-[#0F1D36] ${
+        className={`rounded-3xl p-4 sm:p-6 mb-5 border-2 border-[#0F1D36] ${
           isFinished ? 'bg-amber-400 text-[#0F1D36]' : 'ticket-surface'
         }`}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-5">
+          <div className="flex items-center gap-3.5 sm:gap-4">
             <span
-              className={`w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#0F1D36] ${
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#0F1D36] ${
                 isFinished ? 'bg-white text-amber-600' : 'bg-blue-50 text-[#1D4ED8]'
               }`}
             >
-              <Trophy className="w-8 h-8" aria-hidden="true" />
+              <Trophy className="w-7 h-7 sm:w-8 sm:h-8" aria-hidden="true" />
             </span>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs sm:text-sm font-bold opacity-80">
                 {isFinished
                   ? `انتهت المباراة (${room.completedRounds.length} جولات)`
                   : `نتائج الجولة ${latestRound?.roundNumber ?? 1} من ${room.settings.totalRounds} · حرف «${latestRound?.letter ?? ''}»`}
               </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-black mt-0.5">
+              <h1 className="font-display text-xl sm:text-3xl font-black mt-0.5 leading-tight">
                 {isFinished && winner
                   ? `الفائز: ${winner.name} (${winner.totalScore} نقطة)`
                   : 'لوحة الترتيب بعد الجولة'}
@@ -95,29 +95,29 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             {isFinished ? (
               isHost && (
                 <button
                   type="button"
                   onClick={onPlayAgain}
-                  className="min-h-[48px] px-5 rounded-xl bg-[#0F1D36] hover:bg-slate-800 text-white font-display font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap btn-tactile"
+                  className="flex-1 sm:flex-none min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#0F1D36] hover:bg-slate-800 text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
                 >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                  <span>إعادة اللعب بنفس الغرفة</span>
+                  <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>إعادة اللعب</span>
                 </button>
               )
             ) : isHost ? (
               <button
                 type="button"
                 onClick={onNextRound}
-                className="min-h-[48px] px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center gap-2 whitespace-nowrap btn-tactile"
+                className="flex-1 sm:flex-none min-h-[44px] px-4 sm:px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
               >
                 <span>بدء الجولة التالية</span>
-                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               </button>
             ) : (
-              <span className="text-sm font-bold text-slate-600">
+              <span className="flex-1 sm:flex-none text-xs sm:text-sm font-bold text-slate-600">
                 بانتظار المضيف لبدء الجولة التالية...
               </span>
             )}
@@ -125,9 +125,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
             <button
               type="button"
               onClick={onLeaveRoom}
-              className="min-h-[46px] px-4 rounded-xl bg-white border border-[#0F1D36]/20 text-slate-700 hover:bg-slate-50 text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="shrink-0 min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-white border border-[#0F1D36]/20 text-slate-700 hover:bg-slate-50 text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>مغادرة</span>
             </button>
           </div>
