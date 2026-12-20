@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   doesAnswerStartWithLetter,
   normalizeArabicAnswer,
+  PLAYABLE_ARABIC_LETTERS,
+  pickNextArabicLetter,
   pickRandomArabicLetter,
+  sanitizeUsedLetters,
 } from './arabic';
 import {
   addCustomCategory,
@@ -42,6 +45,33 @@ test('pickRandomArabicLetter avoids previously used letters', () => {
   const used = ['أ', 'ب', 'ت', 'ث', 'ج'];
   const picked = pickRandomArabicLetter(used, () => 0);
   assert.equal(picked, 'ح');
+});
+
+test('pickNextArabicLetter cycles all 26 letters without repeats and excludes last letter on reset', () => {
+  let used: string[] = [];
+  const seen: string[] = [];
+  for (let i = 0; i < PLAYABLE_ARABIC_LETTERS.length; i++) {
+    const result = pickNextArabicLetter(used);
+    assert.equal(seen.includes(result.letter), false, `Letter ${result.letter} repeated early`);
+    seen.push(result.letter);
+    used = result.nextUsedLetters;
+  }
+  assert.equal(seen.length, PLAYABLE_ARABIC_LETTERS.length);
+  assert.equal(used.length, PLAYABLE_ARABIC_LETTERS.length);
+
+  // When exhausted, reset starts with [newLetter] and never repeats the immediately preceding letter
+  const lastLetter = used[used.length - 1];
+  for (let trial = 0; trial < 20; trial++) {
+    const resetResult = pickNextArabicLetter(used);
+    assert.notEqual(resetResult.letter, lastLetter);
+    assert.deepEqual(resetResult.nextUsedLetters, [resetResult.letter]);
+  }
+});
+
+test('sanitizeUsedLetters normalizes variants, removes duplicates, and drops invalid values', () => {
+  const cleaned = sanitizeUsedLetters(['ا', 'أ', 'إ', 'ب', 'invalid', 123, '', 'م', 'ب', 'ة']);
+  assert.deepEqual(cleaned, ['أ', 'ب', 'م', 'ه']);
+  assert.deepEqual(sanitizeUsedLetters(null), []);
 });
 
 test('Categories CRUD validates duplicates, edits, and minimum bounds', () => {

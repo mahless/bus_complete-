@@ -16,8 +16,10 @@ import {
 import {
   doesAnswerStartWithLetter,
   normalizeArabicAnswer,
-  pickRandomArabicLetter,
+  PLAYABLE_ARABIC_LETTERS,
+  pickNextArabicLetter,
   sanitizeAnswerText,
+  sanitizeUsedLetters,
 } from '../engine/arabic.ts';
 import { cloneDefaultCategories, validateCategoriesList } from '../engine/categories.ts';
 import { scoreRound } from '../engine/scoring.ts';
@@ -271,6 +273,7 @@ export class FirestoreRoomClient {
     playerName: string;
     avatarId: AvatarId;
     totalRounds?: number;
+    initialUsedLetters?: unknown;
   }): Promise<{ ok: true; room: PublicRoomState } | { ok: false; error: string }> {
     const name = sanitizeName(params.playerName);
     if (!name) return { ok: false, error: 'يرجى إدخال اسمك أولًا.' };
@@ -307,7 +310,7 @@ export class FirestoreRoomClient {
       hostId: params.uid,
       createdAt: now,
       updatedAt: now,
-      usedLetters: [],
+      usedLetters: sanitizeUsedLetters(params.initialUsedLetters),
       settings: {
         totalRounds,
         roundDurationSec: FIXED_ROUND_DURATION_SEC,
@@ -954,8 +957,8 @@ export class FirestoreRoomClient {
         return;
       }
 
-      const letter = pickRandomArabicLetter(state.usedLetters);
-      state.usedLetters.push(letter);
+      const { letter, nextUsedLetters } = pickNextArabicLetter(state.usedLetters);
+      state.usedLetters = nextUsedLetters;
 
       const now = Date.now();
       const answers: Record<string, AnswerEntry> = {};
@@ -1337,7 +1340,11 @@ export class FirestoreRoomClient {
       state.phase = 'lobby';
       state.currentRound = null;
       state.completedRounds = [];
-      state.usedLetters = [];
+      const currentUsed = sanitizeUsedLetters(state.usedLetters);
+      state.usedLetters =
+        currentUsed.length >= PLAYABLE_ARABIC_LETTERS.length
+          ? currentUsed.slice(-1)
+          : currentUsed;
       for (const p of state.players) {
         p.totalScore = 0;
         p.isReady = p.id === state.hostId;

@@ -54,11 +54,12 @@ async function startServer() {
   });
 
   app.post('/api/rooms', (req, res) => {
-    const { playerName, avatarId, totalRounds } = req.body ?? {};
+    const { playerName, avatarId, totalRounds, initialUsedLetters } = req.body ?? {};
     const result = roomManager.createRoom({
       playerName,
       avatarId,
       totalRounds,
+      initialUsedLetters,
     });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });

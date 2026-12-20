@@ -284,3 +284,60 @@ test('RoomManager restricts manual duplicate marking to host and keeps reject/du
   }
 });
 
+test('RoomManager respects initialUsedLetters and preserves unseen letter deck across playAgain', () => {
+  const manager = new RoomManager();
+  // Provide 25 of 26 playable letters so only 'ي' remains unseen in this cycle
+  const first25 = [
+    'أ', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ر', 'ز', 'س', 'ش', 'ص',
+    'ض', 'ط', 'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و',
+  ];
+  const created = manager.createRoom({
+    playerName: 'حازم',
+    avatarId: 'bus_captain',
+    totalRounds: 1,
+    initialUsedLetters: [...first25, 'أ', 'INVALID'],
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  const hostSock = createMockSocket();
+  manager.subscribeSocket(hostSock.ws, created.room.code, created.playerId, created.sessionToken);
+
+  manager.handleStartRound(hostSock.ws);
+  const round1 = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(round1.ok, true);
+  if (!round1.ok || !round1.room.currentRound) return;
+  assert.equal(round1.room.currentRound.letter, 'ي');
+
+  // Lock and finalize round 1, then playAgain
+  const cat0 = created.room.settings.categories[0].id;
+  manager.handleAutobusComplete(hostSock.ws, { [cat0]: 'ياسر' });
+  manager.handleFinalizeVoting(hostSock.ws);
+  manager.handlePlayAgain(hostSock.ws);
+
+  const afterReset = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(afterReset.ok, true);
+  if (!afterReset.ok) return;
+  // Deck was exhausted after 26 letters -> retains last played letter 'ي' so next round cannot repeat it
+  assert.deepEqual(afterReset.room.usedLetters, ['ي']);
+
+  manager.handleStartRound(hostSock.ws);
+  const round2 = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(round2.ok, true);
+  if (!round2.ok || !round2.room.currentRound) return;
+  assert.notEqual(round2.room.currentRound.letter, 'ي');
+});
+
+

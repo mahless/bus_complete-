@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, OctagonAlert, Save, Sparkles } from 'lucide-react';
-import { doesAnswerStartWithLetter, PLAYABLE_ARABIC_LETTERS } from '../engine/arabic.ts';
+import {
+  doesAnswerStartWithLetter,
+  getSecureRandomInt,
+  PLAYABLE_ARABIC_LETTERS,
+} from '../engine/arabic.ts';
 import type { Category, PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { useVisualViewportLock } from '../hooks/useVisualViewportLock.ts';
@@ -215,7 +219,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
 
 function pickDifferentLetter(prevLetter: string, avoidTarget?: string): string {
   for (let tries = 0; tries < 8; tries++) {
-    const idx = Math.floor(Math.random() * PLAYABLE_ARABIC_LETTERS.length);
+    const idx = getSecureRandomInt(PLAYABLE_ARABIC_LETTERS.length);
     const candidate = PLAYABLE_ARABIC_LETTERS[idx];
     if (candidate !== prevLetter && candidate !== avoidTarget) {
       return candidate;

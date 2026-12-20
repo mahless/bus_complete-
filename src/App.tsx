@@ -59,7 +59,9 @@ import {
   loadActiveSession,
   loadOwnedWsRooms,
   loadPlayerProfile,
+  loadRecentUsedLetters,
   loadSoundEnabled,
+  recordRecentUsedLetter,
   removeOwnedWsRoom,
   saveActiveSession,
   saveOwnedWsRoom,
@@ -179,6 +181,9 @@ export default function App() {
       setView('room');
 
       // Sound effects on key phase transitions (round start chime is played by PlayScreen's 3s letter draw)
+      if (nextRoom.phase === 'playing' && nextRoom.currentRound?.letter) {
+        recordRecentUsedLetter(nextRoom.currentRound.letter);
+      }
       const prev = prevPhaseRef.current;
       if (prev && prev !== nextRoom.phase) {
         if (nextRoom.phase === 'finished') {
@@ -705,6 +710,7 @@ export default function App() {
       playerName: trimmedName,
       avatarId: profileRef.current.avatarId,
       totalRounds,
+      initialUsedLetters: loadRecentUsedLetters(),
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -844,6 +850,7 @@ export default function App() {
             playerName: trimmedName,
             avatarId: profile.avatarId,
             totalRounds,
+            initialUsedLetters: loadRecentUsedLetters(),
           }),
         },
         1,

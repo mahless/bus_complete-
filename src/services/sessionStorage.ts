@@ -174,3 +174,33 @@ export function removeOwnedWsRoom(roomCode: string): void {
     // Ignore
   }
 }
+
+const RECENT_LETTERS_KEY = 'autobus_recent_letters_v1';
+
+export function loadRecentUsedLetters(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_LETTERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string').slice(-26)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentUsedLetter(letter: string): void {
+  try {
+    const clean = letter.trim();
+    if (!clean) return;
+    const current = loadRecentUsedLetters();
+    if (current.includes(clean)) return;
+    const next = [...current, clean];
+    // Reset cleanly to [clean] once the full 26-letter deck has cycled
+    const stored = next.length >= 26 ? [clean] : next;
+    localStorage.setItem(RECENT_LETTERS_KEY, JSON.stringify(stored));
+  } catch {
+    // Ignore storage quota errors
+  }
+}

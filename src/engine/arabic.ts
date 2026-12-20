@@ -111,18 +111,103 @@ export function doesAnswerStartWithLetter(rawAnswer: string, targetLetter: strin
 }
 
 /**
+ * Returns an unbiased random integer in [0, max) using Web Crypto / Node Crypto when available,
+ * falling back to Math.random only in restricted environments.
+ */
+export function getSecureRandomInt(max: number, randomFn?: () => number): number {
+  if (!Number.isFinite(max) || max <= 1) return 0;
+  const bound = Math.floor(max);
+
+  if (randomFn) {
+    return Math.min(bound - 1, Math.max(0, Math.floor(randomFn() * bound)));
+  }
+
+  const cryptoObj =
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.getRandomValues === 'function'
+      ? globalThis.crypto
+      : null;
+
+  if (cryptoObj) {
+    const uint32Range = 0x100000000;
+    const limit = uint32Range - (uint32Range % bound);
+    const buf = new Uint32Array(1);
+    for (let attempt = 0; attempt < 16; attempt++) {
+      cryptoObj.getRandomValues(buf);
+      if (buf[0] < limit) {
+        return buf[0] % bound;
+      }
+    }
+  }
+
+  return Math.min(bound - 1, Math.max(0, Math.floor(Math.random() * bound)));
+}
+
+const PLAYABLE_BY_NORMALIZED = new Map<string, string>(
+  PLAYABLE_ARABIC_LETTERS.map((letter) => [normalizeArabicChar(letter), letter]),
+);
+
+/**
+ * Sanitizes an external list of recently used letters into valid unique playable letters,
+ * keeping their order and capping length so storage never grows unbounded.
+ */
+export function sanitizeUsedLetters(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const norm = normalizeArabicChar(item.trim()[0] ?? '');
+    const canonical = PLAYABLE_BY_NORMALIZED.get(norm);
+    if (!canonical || seen.has(norm)) continue;
+    seen.add(norm);
+    cleaned.push(canonical);
+  }
+  return cleaned.slice(-PLAYABLE_ARABIC_LETTERS.length);
+}
+
+/**
+ * Picks the next random playable Arabic letter without repeating any letter in the current
+ * cycle. Once all 26 letters have been played, starts a fresh random cycle excluding the
+ * very last played letter so consecutive rounds never repeat.
+ */
+export function pickNextArabicLetter(
+  usedLetters: string[] = [],
+  randomFn?: () => number,
+): { letter: string; nextUsedLetters: string[] } {
+  const cleanUsed = sanitizeUsedLetters(usedLetters);
+  const usedSet = new Set(cleanUsed.map((l) => normalizeArabicChar(l)));
+  const available = PLAYABLE_ARABIC_LETTERS.filter((l) => !usedSet.has(normalizeArabicChar(l)));
+
+  if (available.length > 0) {
+    const letter = available[getSecureRandomInt(available.length, randomFn)];
+    return {
+      letter,
+      nextUsedLetters: [...cleanUsed, letter],
+    };
+  }
+
+  // All 26 letters exhausted -> begin a fresh cycle while avoiding the immediately preceding letter
+  const lastNorm = cleanUsed.length > 0 ? normalizeArabicChar(cleanUsed[cleanUsed.length - 1]) : '';
+  const freshPool = PLAYABLE_ARABIC_LETTERS.filter((l) => normalizeArabicChar(l) !== lastNorm);
+  const pool = freshPool.length > 0 ? freshPool : PLAYABLE_ARABIC_LETTERS;
+  const letter = pool[getSecureRandomInt(pool.length, randomFn)];
+  return {
+    letter,
+    nextUsedLetters: [letter],
+  };
+}
+
+/**
  * Picks a random playable Arabic letter, avoiding letters already used in the match
  * until all letters are exhausted.
  */
 export function pickRandomArabicLetter(
   usedLetters: string[] = [],
-  randomFn: () => number = Math.random,
+  randomFn?: () => number,
 ): string {
-  const usedSet = new Set(usedLetters.map((l) => normalizeArabicChar(l)));
-  const available = PLAYABLE_ARABIC_LETTERS.filter((l) => !usedSet.has(normalizeArabicChar(l)));
-  const pool = available.length > 0 ? available : PLAYABLE_ARABIC_LETTERS;
-  const index = Math.floor(randomFn() * pool.length);
-  return pool[Math.min(index, pool.length - 1)];
+  return pickNextArabicLetter(usedLetters, randomFn).letter;
 }
 
 /**

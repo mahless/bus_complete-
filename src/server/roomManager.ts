@@ -3,8 +3,9 @@ import type { WebSocket } from 'ws';
 import {
   doesAnswerStartWithLetter,
   normalizeArabicAnswer,
-  pickRandomArabicLetter,
+  pickNextArabicLetter,
   sanitizeAnswerText,
+  sanitizeUsedLetters,
 } from '../engine/arabic.ts';
 import { cloneDefaultCategories, validateCategoriesList } from '../engine/categories.ts';
 import { scoreRound } from '../engine/scoring.ts';
@@ -268,6 +269,7 @@ export class RoomManager {
     playerName: string;
     avatarId: AvatarId;
     totalRounds?: number;
+    initialUsedLetters?: unknown;
   }):
     | { ok: true; room: PublicRoomState; playerId: string; sessionToken: string }
     | { ok: false; status: number; error: string } {
@@ -306,7 +308,7 @@ export class RoomManager {
         hostId: playerId,
         createdAt: now,
         updatedAt: now,
-        usedLetters: [],
+        usedLetters: sanitizeUsedLetters(params.initialUsedLetters),
         settings: {
           totalRounds,
           roundDurationSec: FIXED_ROUND_DURATION_SEC,
@@ -630,8 +632,8 @@ export class RoomManager {
     }
 
     const roundNumber = record.state.completedRounds.length + 1;
-    const letter = pickRandomArabicLetter(record.state.usedLetters);
-    record.state.usedLetters.push(letter);
+    const { letter, nextUsedLetters } = pickNextArabicLetter(record.state.usedLetters);
+    record.state.usedLetters = nextUsedLetters;
 
     const startedAt = Date.now();
     const durationSec = FIXED_ROUND_DURATION_SEC;
@@ -1106,7 +1108,9 @@ export class RoomManager {
     record.state.phase = 'lobby';
     record.state.currentRound = null;
     record.state.completedRounds = [];
-    record.state.usedLetters = [];
+    // Keep usedLetters across rematches so the next match draws fresh unseen letters
+    const cleanUsed = sanitizeUsedLetters(record.state.usedLetters);
+    record.state.usedLetters = cleanUsed.length >= 26 ? cleanUsed.slice(-1) : cleanUsed;
     for (const p of record.state.players) {
       p.totalScore = 0;
       p.isReady = p.isHost;
