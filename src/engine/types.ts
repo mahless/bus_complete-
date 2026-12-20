@@ -103,6 +103,8 @@ export interface RoundState {
   answers: Record<string, AnswerEntry>;
   /** answerKey -> { [voterId]: boolean } */
   votes: Record<string, AnswerVoteMap>;
+  /** answerKey -> true when host manually marks an answer as duplicate (5 pts) */
+  manualDuplicates?: Record<string, boolean>;
   /** Eligible voter IDs snapshotted when review starts (all players in the round) */
   roundPlayerIds: string[];
   scoreResult: RoundScoreResult | null;
@@ -152,6 +154,7 @@ export type ClientWSMessage =
   | { type: 'round:autobus_complete'; answers: Record<string, string> }
   | { type: 'review:cast_vote'; answerKey: string; approve: boolean }
   | { type: 'review:cast_bulk_votes'; votes: Record<string, boolean> }
+  | { type: 'review:set_duplicate'; answerKey: string; isDuplicate: boolean }
   | { type: 'review:finalize_voting' }
   | { type: 'room:claim_host' }
   | { type: 'room:next_round' }

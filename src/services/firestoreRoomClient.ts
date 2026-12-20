@@ -258,6 +258,7 @@ export class FirestoreRoomClient {
   private networkCleanup: (() => void) | null = null;
   private mutationQueue: Promise<unknown> = Promise.resolve();
   private pendingVotes: Record<string, boolean> = {};
+  private pendingDuplicates: Record<string, boolean> = {};
   private pendingVotesRound = -1;
   private voteFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -496,7 +497,7 @@ export class FirestoreRoomClient {
         if (latest && latest.phase === 'reviewing' && latest.currentRound) {
           this.flushAttemptsByRound.delete(latest.currentRound.roundNumber);
           this.ensureAnswersFlushedForReview(latest, uid);
-          if (Object.keys(this.pendingVotes).length > 0) {
+          if (Object.keys(this.pendingVotes).length > 0 || Object.keys(this.pendingDuplicates).length > 0) {
             void this.flushPendingVotes();
           }
         }
@@ -620,6 +621,7 @@ export class FirestoreRoomClient {
       this.voteFlushTimer = null;
     }
     this.pendingVotes = {};
+    this.pendingDuplicates = {};
     this.pendingVotesRound = -1;
   }
 
@@ -648,7 +650,7 @@ export class FirestoreRoomClient {
       }
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      if (Object.keys(this.pendingVotes).length > 0) return;
+      if (Object.keys(this.pendingVotes).length > 0 || Object.keys(this.pendingDuplicates).length > 0) return;
       const latest = this.lastRoomState;
       if (
         !latest ||
@@ -985,6 +987,7 @@ export class FirestoreRoomClient {
         endReason: null,
         answers,
         votes: {},
+        manualDuplicates: {},
         roundPlayerIds: state.players.map((p) => p.id),
         scoreResult: null,
       };
@@ -1019,21 +1022,41 @@ export class FirestoreRoomClient {
   }
 
   public castVote(answerKey: string, approve: boolean): void {
-    this.queueVotes({ [answerKey]: approve });
+    if (!approve) {
+      this.queuePendingChanges({ [answerKey]: approve }, { [answerKey]: false });
+    } else {
+      this.queuePendingChanges({ [answerKey]: approve }, {});
+    }
+  }
+
+  public setDuplicate(answerKey: string, isDuplicate: boolean): void {
+    // Marking an answer as duplicate ensures it counts as approved (5 pts) rather than rejected (0 pts)
+    this.queuePendingChanges(isDuplicate ? { [answerKey]: true } : {}, {
+      [answerKey]: isDuplicate,
+    });
   }
 
   public castBulkVotes(votes: Record<string, boolean>): void {
     if (Object.keys(votes).length === 0) return;
-    this.queueVotes(votes);
+    const clearDups: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(votes)) {
+      if (!v) clearDups[k] = false;
+    }
+    this.queuePendingChanges(votes, clearDups);
   }
 
-  private queueVotes(votes: Record<string, boolean>): void {
+  private queuePendingChanges(
+    votes: Record<string, boolean>,
+    duplicates: Record<string, boolean>,
+  ): void {
     const currentRoundNum = this.lastRoomState?.currentRound?.roundNumber ?? -1;
     if (currentRoundNum > 0 && this.pendingVotesRound !== currentRoundNum) {
       this.pendingVotes = {};
+      this.pendingDuplicates = {};
       this.pendingVotesRound = currentRoundNum;
     }
     Object.assign(this.pendingVotes, votes);
+    Object.assign(this.pendingDuplicates, duplicates);
 
     if (this.voteFlushTimer) {
       clearTimeout(this.voteFlushTimer);
@@ -1051,13 +1074,20 @@ export class FirestoreRoomClient {
       this.voteFlushTimer = null;
     }
     const batch = { ...this.pendingVotes };
+    const dupBatch = { ...this.pendingDuplicates };
     const entries = Object.entries(batch);
-    if (entries.length === 0) return true;
+    const dupEntries = Object.entries(dupBatch);
+    if (entries.length === 0 && dupEntries.length === 0) return true;
     const batchRound = this.pendingVotesRound;
     // Clear only keys that match the snapshot we are about to send (new taps during flight remain queued)
     for (const [k, v] of entries) {
       if (this.pendingVotes[k] === v) {
         delete this.pendingVotes[k];
+      }
+    }
+    for (const [k, v] of dupEntries) {
+      if (this.pendingDuplicates[k] === v) {
+        delete this.pendingDuplicates[k];
       }
     }
 
@@ -1090,6 +1120,27 @@ export class FirestoreRoomClient {
             changed = true;
           }
         }
+        for (const [answerKey, isDup] of dupEntries) {
+          const validation = validateVoteAttempt({
+            round,
+            voterId: uid,
+            answerKey,
+            hostId: state.hostId,
+          });
+          if (!validation.allowed) continue;
+          if (!round.manualDuplicates) {
+            round.manualDuplicates = {};
+          }
+          if (isDup) {
+            if (!round.manualDuplicates[answerKey]) {
+              round.manualDuplicates[answerKey] = true;
+              changed = true;
+            }
+          } else if (round.manualDuplicates[answerKey]) {
+            delete round.manualDuplicates[answerKey];
+            changed = true;
+          }
+        }
         return changed ? undefined : 'NOOP';
       },
       7,
@@ -1103,6 +1154,11 @@ export class FirestoreRoomClient {
       for (const [k, v] of entries) {
         if (!(k in this.pendingVotes)) {
           this.pendingVotes[k] = v;
+        }
+      }
+      for (const [k, v] of dupEntries) {
+        if (!(k in this.pendingDuplicates)) {
+          this.pendingDuplicates[k] = v;
         }
       }
     }
@@ -1189,10 +1245,13 @@ export class FirestoreRoomClient {
       clearTimeout(this.voteFlushTimer);
       this.voteFlushTimer = null;
     }
-    // Atomically apply any queued/unflushed votes AND score the round in ONE single Firestore transaction!
+    // Atomically apply any queued/unflushed votes AND manual duplicate flags AND score the round in ONE single Firestore transaction!
     const queuedVotes = { ...this.pendingVotes };
+    const queuedDups = { ...this.pendingDuplicates };
     const queuedEntries = Object.entries(queuedVotes);
+    const queuedDupEntries = Object.entries(queuedDups);
     this.pendingVotes = {};
+    this.pendingDuplicates = {};
 
     let finalizedPhase: PublicRoomState['phase'] | undefined;
     let finalizedRounds: number | undefined;
@@ -1216,6 +1275,24 @@ export class FirestoreRoomClient {
           round.votes[answerKey][uid] = approve;
         }
 
+        for (const [answerKey, isDup] of queuedDupEntries) {
+          const validation = validateVoteAttempt({
+            round,
+            voterId: uid,
+            answerKey,
+            hostId: state.hostId,
+          });
+          if (!validation.allowed) continue;
+          if (!round.manualDuplicates) {
+            round.manualDuplicates = {};
+          }
+          if (isDup) {
+            round.manualDuplicates[answerKey] = true;
+          } else {
+            delete round.manualDuplicates[answerKey];
+          }
+        }
+
         finalizeRoundScoreInPlace(state);
         finalizedPhase = state.phase;
         finalizedRounds = state.completedRounds.length;
@@ -1234,10 +1311,15 @@ export class FirestoreRoomClient {
       });
     }
 
-    if (!ok && queuedEntries.length > 0) {
+    if (!ok) {
       for (const [k, v] of queuedEntries) {
         if (!(k in this.pendingVotes)) {
           this.pendingVotes[k] = v;
+        }
+      }
+      for (const [k, v] of queuedDupEntries) {
+        if (!(k in this.pendingDuplicates)) {
+          this.pendingDuplicates[k] = v;
         }
       }
     }

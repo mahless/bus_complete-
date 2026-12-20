@@ -1445,6 +1445,9 @@ export default function App() {
                 }}
                 onCastVote={(answerKey, approve) => getActiveClient()?.castVote(answerKey, approve)}
                 onCastBulkVotes={(votes) => getActiveClient()?.castBulkVotes(votes)}
+                onSetDuplicate={(answerKey, isDuplicate) =>
+                  getActiveClient()?.setDuplicate(answerKey, isDuplicate)
+                }
                 onClaimHost={() => void getActiveClient()?.claimHost()}
                 onFinalizeVoting={async () => {
                   const client = getActiveClient();

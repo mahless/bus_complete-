@@ -181,6 +181,9 @@ async function startServer() {
           case 'review:cast_bulk_votes':
             roomManager.handleCastBulkVotes(ws, parsed.votes);
             break;
+          case 'review:set_duplicate':
+            roomManager.handleSetDuplicate(ws, parsed.answerKey, parsed.isDuplicate);
+            break;
           case 'review:finalize_voting':
             roomManager.handleFinalizeVoting(ws);
             break;

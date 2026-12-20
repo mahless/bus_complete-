@@ -107,7 +107,8 @@ export function scoreRound(params: {
     const freq = item.isApproved
       ? (approvedFrequencyByCategory.get(item.categoryId)?.get(item.normalizedText) ?? 0)
       : 0;
-    const isDuplicate = item.isApproved && freq >= 2;
+    const isManualDuplicate = Boolean(round.manualDuplicates?.[answerKey]);
+    const isDuplicate = item.isApproved && (freq >= 2 || isManualDuplicate);
     const points = !item.isApproved
       ? rules.rejectedOrEmptyPoints
       : isDuplicate

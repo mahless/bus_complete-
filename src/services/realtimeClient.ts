@@ -44,6 +44,7 @@ export class RealtimeClient {
   private latestDraftRound = -1;
   private pendingAnswerSync: Record<string, string> | null = null;
   private pendingVotes: Record<string, boolean> = {};
+  private pendingDuplicates: Record<string, boolean> = {};
   private pendingFinalize = false;
   private lastKnownPhase: PublicRoomState['phase'] | null = null;
   private lastKnownRound = -1;
@@ -200,6 +201,15 @@ export class RealtimeClient {
         const queuedVotes = { ...this.pendingVotes };
         if (this.send({ type: 'review:cast_bulk_votes', votes: queuedVotes })) {
           this.pendingVotes = {};
+        }
+      }
+      if (Object.keys(this.pendingDuplicates).length > 0) {
+        const queuedDups = Object.entries(this.pendingDuplicates);
+        this.pendingDuplicates = {};
+        for (const [answerKey, isDuplicate] of queuedDups) {
+          if (!this.send({ type: 'review:set_duplicate', answerKey, isDuplicate })) {
+            this.pendingDuplicates[answerKey] = isDuplicate;
+          }
         }
       }
       if (this.pendingFinalize) {
@@ -362,8 +372,20 @@ export class RealtimeClient {
   }
 
   public castVote(answerKey: string, approve: boolean): void {
+    if (!approve) {
+      delete this.pendingDuplicates[answerKey];
+    }
     if (!this.send({ type: 'review:cast_vote', answerKey, approve })) {
       this.pendingVotes[answerKey] = approve;
+    }
+  }
+
+  public setDuplicate(answerKey: string, isDuplicate: boolean): void {
+    if (isDuplicate) {
+      this.pendingVotes[answerKey] = true;
+    }
+    if (!this.send({ type: 'review:set_duplicate', answerKey, isDuplicate })) {
+      this.pendingDuplicates[answerKey] = isDuplicate;
     }
   }
 
@@ -379,6 +401,15 @@ export class RealtimeClient {
       const queuedVotes = { ...this.pendingVotes };
       if (this.send({ type: 'review:cast_bulk_votes', votes: queuedVotes })) {
         this.pendingVotes = {};
+      }
+    }
+    if (Object.keys(this.pendingDuplicates).length > 0) {
+      const queuedDups = Object.entries(this.pendingDuplicates);
+      this.pendingDuplicates = {};
+      for (const [answerKey, isDuplicate] of queuedDups) {
+        if (!this.send({ type: 'review:set_duplicate', answerKey, isDuplicate })) {
+          this.pendingDuplicates[answerKey] = isDuplicate;
+        }
       }
     }
     const sent = this.send({ type: 'review:finalize_voting' });

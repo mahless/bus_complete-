@@ -303,3 +303,33 @@ test('Scoring engine awards 10 unique, 5 normalized duplicate, and 0 rejected/em
   assert.equal(result.playerSummaries[2].playerId, 'p2');
   assert.equal(result.playerSummaries[2].cumulativePoints, 20);
 });
+
+test('Manual duplicate override awards 5 duplicate points on approved answers and 0 when rejected', () => {
+  const { round, players } = buildSampleRound();
+  const p3BoyKey = makeAnswerKey('p3', 'cat_boy');
+  const p1AnimalKey = makeAnswerKey('p1', 'cat_animal');
+
+  round.manualDuplicates = {
+    [p3BoyKey]: true, // Previously unique (10 pts) -> should become duplicate (5 pts)
+    [p1AnimalKey]: true, // Rejected by host (0 pts) -> must stay 0 pts
+  };
+
+  const result = scoreRound({
+    round,
+    players,
+    rules: DEFAULT_SCORING_RULES,
+    hostId: 'p1',
+    scoredAt: 100000,
+  });
+
+  assert.equal(result.evaluatedAnswers[p3BoyKey].isDuplicate, true);
+  assert.equal(result.evaluatedAnswers[p3BoyKey].points, 5);
+  assert.equal(result.evaluatedAnswers[p1AnimalKey].isApproved, false);
+  assert.equal(result.evaluatedAnswers[p1AnimalKey].isDuplicate, false);
+  assert.equal(result.evaluatedAnswers[p1AnimalKey].points, 0);
+
+  const p3Summary = result.playerSummaries.find((s) => s.playerId === 'p3');
+  assert.equal(p3Summary?.duplicateCount, 1);
+  assert.equal(p3Summary?.uniqueCount, 1);
+  assert.equal(p3Summary?.roundPoints, 15);
+});

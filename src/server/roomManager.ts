@@ -668,6 +668,7 @@ export class RoomManager {
       votingClosed: false,
       answers,
       votes: {},
+      manualDuplicates: {},
       roundPlayerIds,
       scoreResult: null,
     };
@@ -887,8 +888,56 @@ export class RoomManager {
     if (!round.votes[answerKey]) {
       round.votes[answerKey] = {};
     }
-    round.votes[answerKey][player.id] = Boolean(approve);
+    const nextApprove = Boolean(approve);
+    round.votes[answerKey][player.id] = nextApprove;
+    if (!nextApprove && round.manualDuplicates?.[answerKey]) {
+      delete round.manualDuplicates[answerKey];
+    }
 
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
+  }
+
+  public handleSetDuplicate(ws: WebSocket, answerKey: string, isDuplicate: boolean): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+    const round = record.state.currentRound;
+
+    if (!round) return;
+
+    const validation = validateVoteAttempt({
+      round,
+      voterId: player.id,
+      answerKey,
+      hostId: record.state.hostId,
+    });
+
+    if (!validation.allowed) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'VOTE_REJECTED',
+        message: validation.reason ?? 'فقط مضيف الغرفة يمكنه تحديد الإجابات المكررة.',
+      });
+      return;
+    }
+
+    if (!round.manualDuplicates) {
+      round.manualDuplicates = {};
+    }
+    const nextDup = Boolean(isDuplicate);
+    if (nextDup) {
+      round.manualDuplicates[answerKey] = true;
+      // Marking an answer as duplicate ensures it counts as approved (5 pts) rather than rejected (0 pts)
+      if (!round.votes[answerKey]) {
+        round.votes[answerKey] = {};
+      }
+      round.votes[answerKey][player.id] = true;
+    } else {
+      delete round.manualDuplicates[answerKey];
+    }
+
+    player.lastSeenAt = Date.now();
     this.persist();
     this.broadcastRoomState(binding.roomCode);
   }
@@ -925,6 +974,10 @@ export class RoomManager {
       const nextVal = Boolean(approve);
       if (round.votes[answerKey][player.id] !== nextVal) {
         round.votes[answerKey][player.id] = nextVal;
+        changed = true;
+      }
+      if (!nextVal && round.manualDuplicates?.[answerKey]) {
+        delete round.manualDuplicates[answerKey];
         changed = true;
       }
     }

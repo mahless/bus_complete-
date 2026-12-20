@@ -200,3 +200,87 @@ test('RoomManager enforces fixed 120s duration (+4s letter draw buffer), bulk ho
   }
 });
 
+test('RoomManager restricts manual duplicate marking to host and keeps reject/duplicate states consistent', () => {
+  const manager = new RoomManager();
+  const created = manager.createRoom({
+    playerName: 'حازم',
+    avatarId: 'bus_captain',
+    totalRounds: 1,
+  });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  const joined = manager.joinRoom({
+    code: created.room.code,
+    playerName: 'سارة',
+    avatarId: 'jasmine',
+  });
+  assert.equal(joined.ok, true);
+  if (!joined.ok) return;
+
+  const hostSock = createMockSocket();
+  const guestSock = createMockSocket();
+  manager.subscribeSocket(hostSock.ws, created.room.code, created.playerId, created.sessionToken);
+  manager.subscribeSocket(guestSock.ws, created.room.code, joined.playerId, joined.sessionToken);
+
+  manager.handleStartRound(hostSock.ws);
+  const cat0 = created.room.settings.categories[0].id;
+  const kHost0 = makeAnswerKey(created.playerId, cat0);
+  const kGuest0 = makeAnswerKey(joined.playerId, cat0);
+
+  manager.handleAutobusComplete(hostSock.ws, { [cat0]: 'أحمد' });
+  manager.handleSyncAnswers(guestSock.ws, { [cat0]: 'أحمدد' });
+
+  // Non-host guest cannot mark duplicates
+  guestSock.sent.length = 0;
+  manager.handleSetDuplicate(guestSock.ws, kHost0, true);
+  assert.ok(
+    guestSock.sent.some((m) => m && typeof m === 'object' && (m as { type?: string }).type === 'error'),
+    'Non-host duplicate toggle must be rejected',
+  );
+
+  // Host rejects guest answer first, then marks it duplicate -> auto-approves it as duplicate (5 pts)
+  manager.handleCastVote(hostSock.ws, kGuest0, false);
+  manager.handleSetDuplicate(hostSock.ws, kGuest0, true);
+
+  let state = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(state.ok, true);
+  if (state.ok && state.room.currentRound) {
+    assert.equal(state.room.currentRound.manualDuplicates?.[kGuest0], true);
+    assert.equal(state.room.currentRound.votes[kGuest0]?.[created.playerId], true);
+  }
+
+  // Host marks host answer duplicate too, then rejects it -> manual duplicate flag clears cleanly
+  manager.handleSetDuplicate(hostSock.ws, kHost0, true);
+  manager.handleCastVote(hostSock.ws, kHost0, false);
+
+  state = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(state.ok, true);
+  if (state.ok && state.room.currentRound) {
+    assert.equal(state.room.currentRound.manualDuplicates?.[kHost0], undefined);
+    assert.equal(state.room.currentRound.votes[kHost0]?.[created.playerId], false);
+  }
+
+  // Finalize and confirm guest received 5 duplicate pts, host received 0 rejected pts
+  manager.handleFinalizeVoting(hostSock.ws);
+  state = manager.reconnectPlayer({
+    code: created.room.code,
+    playerId: created.playerId,
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(state.ok, true);
+  if (state.ok && state.room.currentRound?.scoreResult) {
+    assert.equal(state.room.currentRound.scoreResult.evaluatedAnswers[kGuest0].points, 5);
+    assert.equal(state.room.currentRound.scoreResult.evaluatedAnswers[kGuest0].isDuplicate, true);
+    assert.equal(state.room.currentRound.scoreResult.evaluatedAnswers[kHost0].points, 0);
+  }
+});
+

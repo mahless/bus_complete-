@@ -27,6 +27,7 @@ interface ReviewScreenProps {
   onRetrySyncAnswers?: () => Promise<boolean>;
   onCastVote: (answerKey: string, approve: boolean) => void;
   onCastBulkVotes: (votes: Record<string, boolean>) => void;
+  onSetDuplicate?: (answerKey: string, isDuplicate: boolean) => void;
   onClaimHost: () => void;
   onFinalizeVoting: () => Promise<boolean> | void;
 }
@@ -38,6 +39,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   isSyncingOwnAnswers = false,
   onRetrySyncAnswers,
   onCastVote,
+  onSetDuplicate,
   onClaimHost,
   onFinalizeVoting,
 }) => {
@@ -47,11 +49,13 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const [retryingManual, setRetryingManual] = useState(false);
   const [settlingAnswers, setSettlingAnswers] = useState(false);
   const [optimisticVotes, setOptimisticVotes] = useState<Record<string, boolean>>({});
+  const [optimisticDuplicates, setOptimisticDuplicates] = useState<Record<string, boolean>>({});
   const [finalizing, setFinalizing] = useState(false);
 
   // Reset local optimistic decisions when round changes or host role changes
   useEffect(() => {
     setOptimisticVotes({});
+    setOptimisticDuplicates({});
     setFinalizing(false);
   }, [round?.roundNumber, isHost]);
 
@@ -66,6 +70,20 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       for (const k of keys) {
         const voteMap = round.votes[k];
         if (voteMap && Object.prototype.hasOwnProperty.call(voteMap, room.hostId) && Boolean(voteMap[room.hostId]) === prev[k]) {
+          delete next[k];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setOptimisticDuplicates((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next = { ...prev };
+      for (const k of keys) {
+        const remoteVal = Boolean(round.manualDuplicates?.[k]);
+        if (remoteVal === prev[k]) {
           delete next[k];
           changed = true;
         }
@@ -122,25 +140,44 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     return null;
   };
 
+  const getEffectiveManualDuplicate = (answerKey: string): boolean => {
+    if (isHost && Object.prototype.hasOwnProperty.call(optimisticDuplicates, answerKey)) {
+      return optimisticDuplicates[answerKey];
+    }
+    return Boolean(round.manualDuplicates?.[answerKey]);
+  };
+
   const endedByPlayer = round.endedByPlayerId ? playerById.get(round.endedByPlayerId) : null;
   const hostPlayer = playerById.get(room.hostId);
   const baseProgress = getVotingProgress(round, room.hostId);
 
-  // Track rejected non-empty answers (matches default-approved scoring engine)
-  const rejectedCount = isHost
-    ? Object.entries(round.answers).filter(([k, entry]) => {
-        if (entry.isEmpty) return false;
-        const d = getEffectiveHostDecision(k);
-        return d === false || (d === null && !entry.startsWithLetter);
-      }).length
-    : Object.entries(round.answers).filter(([k, entry]) => {
-        if (entry.isEmpty) return false;
-        const voteMap = round.votes[k];
-        if (voteMap && Object.prototype.hasOwnProperty.call(voteMap, room.hostId)) {
-          return !voteMap[room.hostId];
-        }
-        return !entry.startsWithLetter;
-      }).length;
+  // Track rejected & manually/auto-duplicated non-empty answers (matches scoring engine)
+  const matchingGroupsByCategory = new Map(
+    room.settings.categories.map((cat) => [cat.id, findMatchingAnswerGroups(round, cat.id)]),
+  );
+
+  let rejectedCount = 0;
+  let duplicateCount = 0;
+  for (const [k, entry] of Object.entries(round.answers)) {
+    if (entry.isEmpty) continue;
+    const d = isHost
+      ? getEffectiveHostDecision(k)
+      : round.votes[k] && Object.prototype.hasOwnProperty.call(round.votes[k], room.hostId)
+        ? Boolean(round.votes[k][room.hostId])
+        : null;
+    const rejected = d === false || (d === null && !entry.startsWithLetter);
+    if (rejected) {
+      rejectedCount += 1;
+      continue;
+    }
+    const dupGroup = entry.normalizedText
+      ? matchingGroupsByCategory.get(entry.categoryId)?.get(entry.normalizedText)
+      : undefined;
+    const autoDup = Boolean(dupGroup && dupGroup.length >= 2);
+    if (autoDup || getEffectiveManualDuplicate(k)) {
+      duplicateCount += 1;
+    }
+  }
   const acceptedCount = Math.max(0, baseProgress.requiredVotes - rejectedCount);
 
   const visibleCategories =
@@ -152,7 +189,21 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
     if (!isHost || finalizing) return;
     soundFx.playVoteClick(approve);
     setOptimisticVotes((prev) => ({ ...prev, [answerKey]: approve }));
+    if (!approve) {
+      setOptimisticDuplicates((prev) => ({ ...prev, [answerKey]: false }));
+    }
     onCastVote(answerKey, approve);
+  };
+
+  const handleToggleDuplicate = (answerKey: string, nextDuplicate: boolean) => {
+    if (!isHost || finalizing) return;
+    soundFx.playVoteClick(true);
+    setOptimisticDuplicates((prev) => ({ ...prev, [answerKey]: nextDuplicate }));
+    if (nextDuplicate) {
+      // Ensure the answer is approved (5 pts duplicate) rather than rejected (0 pts)
+      setOptimisticVotes((prev) => ({ ...prev, [answerKey]: true }));
+    }
+    onSetDuplicate?.(answerKey, nextDuplicate);
   };
 
   const handleFinalizeClick = async () => {
@@ -237,6 +288,13 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
               {' · '}
               المقبولة:{' '}
               <strong className="font-mono-num text-emerald-700">{acceptedCount}</strong>
+              {duplicateCount > 0 && (
+                <>
+                  {' · '}
+                  المكررة:{' '}
+                  <strong className="font-mono-num text-amber-700">{duplicateCount}</strong>
+                </>
+              )}
               {' · '}
               المرفوضة:{' '}
               <strong className="font-mono-num text-red-600">{rejectedCount}</strong>
@@ -249,8 +307,8 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           {isHost ? (
             <div className="space-y-1">
               <p>
-                جميع الإجابات مقبولة افتراضيًا: اضغط زر (×) لرفض الإجابة الخاطئة فقط، ثم اضغط
-                «اعتماد المراجعة وعرض النقاط» في نهاية الصفحة.
+                جميع الإجابات مقبولة افتراضيًا: اضغط زر (م) لاحتساب الإجابة مكررة (5 نقاط) أو (×)
+                لرفض الإجابة الخاطئة، ثم اضغط «اعتماد المراجعة وعرض النقاط» في نهاية الصفحة.
               </p>
               {settlingAnswers && (
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
@@ -309,7 +367,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       {/* Category Answer Cards */}
       <div className="space-y-6">
         {visibleCategories.map((cat) => {
-          const matchingGroups = findMatchingAnswerGroups(round, cat.id);
+          const matchingGroups = matchingGroupsByCategory.get(cat.id) ?? new Map<string, string[]>();
 
           return (
             <section key={cat.id} className="ticket-surface rounded-3xl p-4 sm:p-6">
@@ -336,11 +394,13 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                     ? matchingGroups.get(entry.normalizedText)
                     : undefined;
                   const isMatchedDuplicate = Boolean(dupGroup && dupGroup.length >= 2);
+                  const isManualDuplicate = !entry.isEmpty && getEffectiveManualDuplicate(answerKey);
+                  const isEffectivelyDuplicate = !isRejected && (isManualDuplicate || isMatchedDuplicate);
 
                   return (
                     <div
                       key={answerKey}
-                      className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+                      className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-2.5 sm:gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <PlayerAvatar
@@ -358,7 +418,16 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                 <span className="font-bold text-[#1D4ED8]">إجابتك</span>
                               </>
                             )}
-                            {isMatchedDuplicate && !isRejected && (
+                            {isManualDuplicate && !isRejected && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 font-bold text-amber-700">
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  مكررة (5 نقاط)
+                                </span>
+                              </>
+                            )}
+                            {!isManualDuplicate && isMatchedDuplicate && !isRejected && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="inline-flex items-center gap-1 font-bold text-amber-700">
@@ -392,36 +461,70 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                         </div>
                       </div>
 
-                      {/* Host-Only Reject Toggle (X) / Guest Live Status */}
+                      {/* Host-Only Duplicate Toggle (م) + Reject Toggle (X) / Guest Live Status */}
                       <div className="flex items-center gap-2 shrink-0">
                         {entry.isEmpty ? (
                           <span className="text-xs font-bold text-slate-400 whitespace-nowrap">
                             فارغة · 0
                           </span>
                         ) : isHost ? (
-                          <button
-                            type="button"
-                            disabled={finalizing}
-                            aria-pressed={isRejected}
-                            onClick={() => handleVote(answerKey, isRejected)}
-                            aria-label={
-                              isRejected
-                                ? `إلغاء رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
-                                : `رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
-                            }
-                            title={isRejected ? 'إلغاء الرفض' : 'رفض الإجابة'}
-                            className={`w-11 h-11 rounded-full inline-flex items-center justify-center transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
-                              isRejected
-                                ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm ring-2 ring-red-200'
-                                : 'bg-white hover:bg-red-50 text-red-600 border-2 border-red-500'
-                            }`}
-                          >
-                            <X className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={finalizing}
+                              aria-pressed={isEffectivelyDuplicate}
+                              onClick={() => handleToggleDuplicate(answerKey, !isManualDuplicate)}
+                              aria-label={
+                                isManualDuplicate
+                                  ? `إلغاء احتساب إجابة ${owner?.name ?? ''} في ${cat.label} كمكررة`
+                                  : `احتساب إجابة ${owner?.name ?? ''} في ${cat.label} كمكررة: ${entry.rawText}`
+                              }
+                              title={
+                                isManualDuplicate
+                                  ? 'إلغاء اعتبارها مكررة'
+                                  : isMatchedDuplicate
+                                    ? 'متطابقة تلقائيًا (5 نقاط)'
+                                    : 'احتساب الإجابة مكررة (5 نقاط)'
+                              }
+                              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full inline-flex items-center justify-center font-display font-black text-base transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
+                                isManualDuplicate && !isRejected
+                                  ? 'bg-amber-400 text-[#0F1D36] border-2 border-amber-600 shadow-sm ring-2 ring-amber-200'
+                                  : isMatchedDuplicate && !isRejected
+                                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-2 border-amber-400'
+                                    : 'bg-white hover:bg-amber-50 text-amber-600 border-2 border-amber-400'
+                              }`}
+                            >
+                              م
+                            </button>
+                            <button
+                              type="button"
+                              disabled={finalizing}
+                              aria-pressed={isRejected}
+                              onClick={() => handleVote(answerKey, isRejected)}
+                              aria-label={
+                                isRejected
+                                  ? `إلغاء رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
+                                  : `رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
+                              }
+                              title={isRejected ? 'إلغاء الرفض' : 'رفض الإجابة'}
+                              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full inline-flex items-center justify-center transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
+                                isRejected
+                                  ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm ring-2 ring-red-200'
+                                  : 'bg-white hover:bg-red-50 text-red-600 border-2 border-red-500'
+                              }`}
+                            >
+                              <X className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
+                            </button>
+                          </>
                         ) : isRejected ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-bold whitespace-nowrap">
                             <XCircle className="w-4 h-4" aria-hidden="true" />
                             <span>مرفوضة</span>
+                          </span>
+                        ) : isEffectivelyDuplicate ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs sm:text-sm font-bold whitespace-nowrap">
+                            <Copy className="w-4 h-4" aria-hidden="true" />
+                            <span>مكررة</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold whitespace-nowrap">
