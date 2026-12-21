@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Check, KeyRound, LogIn, Pencil, PlusCircle, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
 import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
 
@@ -43,7 +43,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [totalRounds, setTotalRounds] = useState<number>(3);
   const [imgFailed, setImgFailed] = useState(false);
   const [isNameConfirmed, setIsNameConfirmed] = useState<boolean>(() => profile.name.trim().length > 0);
+  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const selectedAvatar = AVATAR_OPTIONS.find((opt) => opt.id === profile.avatarId) ?? AVATAR_OPTIONS[0];
 
   const handleConfirmName = () => {
     const trimmed = profile.name.trim();
@@ -125,7 +127,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <section className="lg:col-span-6 flex flex-col justify-between ticket-surface rounded-3xl p-4 sm:p-8">
           <div>
             <h1 className="font-display text-3xl sm:text-4xl font-black text-[#0F1D36] leading-tight [text-wrap:balance]">
-              جمّع أصدقاءك في «أوتوبيس كومبليت»
+              «أوتوبيس كومبليت»
             </h1>
 
             {/* Mode Switcher */}
@@ -171,97 +173,111 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-              {/* Player Name */}
-              <div className="flex items-center gap-2.5">
-                <label
-                  htmlFor="player-name-input"
-                  className="shrink-0 whitespace-nowrap text-sm font-bold text-[#0F1D36]"
-                >
-                  اسمك
-                </label>
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <input
-                    ref={nameInputRef}
-                    id="player-name-input"
-                    type="text"
-                    required
-                    maxLength={24}
-                    readOnly={isNameConfirmed}
-                    aria-readonly={isNameConfirmed}
-                    autoComplete="nickname"
-                    placeholder="مثال: حازم أو سارة"
-                    value={profile.name}
-                    onChange={(e) => {
-                      if (isNameConfirmed) return;
-                      onProfileChange({ ...profile, name: e.target.value });
-                      if (errorMessage) onClearError();
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isNameConfirmed && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        handleConfirmName();
-                      }
-                    }}
-                    className={`flex-1 min-w-0 max-w-[210px] sm:max-w-[240px] min-h-[42px] px-3 rounded-xl border-2 text-sm text-[#0F1D36] placeholder:text-slate-400 focus:outline-none transition-colors ${
-                      isNameConfirmed
-                        ? 'border-emerald-500/40 bg-emerald-50/40 font-bold cursor-default'
-                        : 'border-slate-200 bg-slate-50/70 font-medium focus:border-[#1D4ED8] focus:bg-white'
+              {/* Player Avatar (collapsible, image only) & Exact-Fit Name Button / Editor */}
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsAvatarPickerOpen((prev) => !prev)}
+                    aria-expanded={isAvatarPickerOpen}
+                    aria-controls="avatar-picker-panel"
+                    aria-label={`تغيير الصورة الرمزية (الحالية: ${selectedAvatar.label})`}
+                    title="تغيير الصورة الرمزية"
+                    className={`shrink-0 inline-flex items-center gap-1 h-[46px] ps-1.5 pe-2 rounded-2xl border-2 bg-white transition-colors ${
+                      isAvatarPickerOpen
+                        ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
+                        : 'border-[#0F1D36]/15 hover:border-[#1D4ED8]/50'
                     }`}
-                  />
+                  >
+                    <PlayerAvatar avatarId={profile.avatarId} size={34} />
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                        isAvatarPickerOpen ? 'rotate-180 text-[#1D4ED8]' : 'text-[#0F1D36]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
                   {isNameConfirmed ? (
                     <button
                       type="button"
                       onClick={handleEditName}
-                      aria-label="تعديل الاسم"
-                      title="تعديل الاسم"
-                      className="shrink-0 inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl border-2 border-slate-200 bg-white hover:bg-slate-50 hover:border-[#1D4ED8]/50 text-[#1D4ED8] transition-colors"
+                      aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
+                      title="اضغط لتعديل الاسم"
+                      className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
                     >
-                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                      <span className="truncate">{profile.name.trim()}</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={handleConfirmName}
-                      disabled={profile.name.trim().length === 0}
-                      aria-label="تأكيد الاسم"
-                      title="تأكيد الاسم"
-                      className="shrink-0 inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white transition-colors"
-                    >
-                      <Check className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
-                    </button>
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <input
+                        ref={nameInputRef}
+                        id="player-name-input"
+                        type="text"
+                        required
+                        maxLength={24}
+                        autoComplete="nickname"
+                        aria-label="اسم اللاعب"
+                        placeholder="اكتب اسمك..."
+                        value={profile.name}
+                        onChange={(e) => {
+                          onProfileChange({ ...profile, name: e.target.value });
+                          if (errorMessage) onClearError();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            handleConfirmName();
+                          }
+                        }}
+                        className="flex-1 min-w-0 max-w-[200px] sm:max-w-[240px] min-h-[46px] px-3.5 rounded-xl border-2 border-[#1D4ED8] bg-white text-sm font-bold text-[#0F1D36] placeholder:text-slate-400 focus:outline-none transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleConfirmName}
+                        disabled={profile.name.trim().length === 0}
+                        aria-label="تم"
+                        title="تم"
+                        className="shrink-0 inline-flex items-center justify-center w-[46px] h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white transition-colors"
+                      >
+                        <Check className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
 
-              {/* Avatar Picker */}
-              <div>
-                <span className="block text-sm font-bold text-[#0F1D36] mb-2">
-                  اختر صورتك الرمزية
-                </span>
-                <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
-                  {AVATAR_OPTIONS.map((opt) => {
-                    const selected = profile.avatarId === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onProfileChange({ ...profile, avatarId: opt.id as AvatarId })}
-                        aria-label={`اختيار صورة ${opt.label}`}
-                        aria-pressed={selected}
-                        className={`flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1.5 py-1 rounded-xl border-2 transition-all min-h-[58px] min-w-0 ${
-                          selected
-                            ? 'border-[#1D4ED8] bg-blue-50/70 ring-2 ring-[#1D4ED8]/20'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}
-                      >
-                        <PlayerAvatar avatarId={opt.id} size={38} />
-                        <span className="text-[10px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
-                          {opt.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {isAvatarPickerOpen && (
+                  <div
+                    id="avatar-picker-panel"
+                    className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2 grid grid-cols-6 gap-1 sm:gap-1.5"
+                  >
+                    {AVATAR_OPTIONS.map((opt) => {
+                      const selected = profile.avatarId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            onProfileChange({ ...profile, avatarId: opt.id as AvatarId });
+                            setIsAvatarPickerOpen(false);
+                          }}
+                          aria-label={`اختيار صورة ${opt.label}`}
+                          aria-pressed={selected}
+                          className={`flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1.5 py-1 rounded-xl border-2 transition-all min-h-[58px] min-w-0 ${
+                            selected
+                              ? 'border-[#1D4ED8] bg-blue-50/70 ring-2 ring-[#1D4ED8]/20'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <PlayerAvatar avatarId={opt.id} size={38} />
+                          <span className="text-[10px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
+                            {opt.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Mode-Specific Field */}
