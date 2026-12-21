@@ -14,6 +14,7 @@ import {
   CHALLENGE_POINTS,
   closeChallengeWithoutWinner,
   createInitialChallengeMatchState,
+  ensureChallengeStateForMatch,
   evaluateChallengeAnswerHint,
   generateChallengeSchedule,
   getChallengeCountForRounds,
@@ -370,3 +371,84 @@ test('RoomManager runs full 3, 4, 5, and 6-round matches with exact challenge co
     assert.equal(triggeredCount, tc.expectedChallenges, `Expected ${tc.expectedChallenges} challenges for ${tc.totalRounds} rounds`);
   }
 });
+
+test('ensureChallengeStateForMatch repairs mid-match legacy rooms and stale schedules without double-scheduling', () => {
+  // Legacy 3-round room with NO challengeState when Round 2 finishes -> MUST schedule after Round 2
+  const r2of3 = ensureChallengeStateForMatch(undefined, 3, 2);
+  assert.deepEqual(r2of3.scheduledAfterRounds, [2]);
+  assert.equal(shouldTriggerChallengeAfterRound(r2of3, 2, 3), true);
+
+  // Legacy 5-round room with stale schedule pointing only to past rounds [1, 2] when finishing Round 3 -> tops up [3, 4]
+  const stale5 = ensureChallengeStateForMatch(
+    {
+      totalChallenges: 2,
+      scheduledAfterRounds: [1, 2],
+      triggeredAfterRounds: [],
+      usedQuestionIds: [],
+      recentTypes: [],
+      recentCategories: [],
+      history: [],
+    },
+    5,
+    3,
+  );
+  assert.equal(shouldTriggerChallengeAfterRound(stale5, 3, 5), true);
+  assert.equal(stale5.scheduledAfterRounds.includes(3), true);
+  assert.equal(stale5.scheduledAfterRounds.includes(4), true);
+
+  // Partial JSON state with activeChallenge undefined (missing property) MUST still trigger
+  const partialState = JSON.parse(
+    JSON.stringify({
+      totalChallenges: 1,
+      scheduledAfterRounds: [2],
+      triggeredAfterRounds: [],
+      usedQuestionIds: [],
+      recentTypes: [],
+      recentCategories: [],
+      history: [],
+    }),
+  );
+  assert.equal(shouldTriggerChallengeAfterRound(partialState, 2, 3), true);
+  const triggered = triggerSurpriseChallengeInPlace({
+    challengeState: partialState,
+    afterRoundNumber: 2,
+    nowMs: 5000,
+  });
+  assert.ok(triggered);
+  assert.equal(triggered.afterRoundNumber, 2);
+
+  // Valid existing schedule MUST be preserved verbatim (never adds extra challenges)
+  const validExisting = {
+    totalChallenges: 1,
+    scheduledAfterRounds: [2],
+    triggeredAfterRounds: [],
+    usedQuestionIds: [],
+    recentTypes: [],
+    recentCategories: [],
+    activeChallenge: null,
+    history: [],
+  };
+  const checked = ensureChallengeStateForMatch(validExisting, 3, 1);
+  assert.deepEqual(checked.scheduledAfterRounds, [2]);
+  assert.equal(shouldTriggerChallengeAfterRound(checked, 1, 3), false);
+  assert.equal(shouldTriggerChallengeAfterRound(checked, 2, 3), true);
+
+  // Already-triggered challenge counts toward total so no extra challenge is injected
+  const afterTriggered = ensureChallengeStateForMatch(
+    {
+      totalChallenges: 1,
+      scheduledAfterRounds: [1],
+      triggeredAfterRounds: [1],
+      usedQuestionIds: ['geo_001'],
+      recentTypes: ['direct_answer'],
+      recentCategories: ['geography'],
+      activeChallenge: null,
+      history: [],
+    },
+    3,
+    2,
+  );
+  assert.deepEqual(afterTriggered.scheduledAfterRounds, [1]);
+  assert.equal(shouldTriggerChallengeAfterRound(afterTriggered, 2, 3), false);
+});
+

@@ -27,6 +27,7 @@ import {
   closeChallengeWithoutWinner,
   createInitialChallengeMatchState,
   dismissResolvedChallenge,
+  ensureChallengeStateForMatch,
   shouldTriggerChallengeAfterRound,
   triggerSurpriseChallengeInPlace,
 } from '../engine/challenges.ts';
@@ -250,9 +251,11 @@ function finalizeRoundScoreInPlace(state: StoredRoomState): void {
   state.phase = isFinalRound ? 'finished' : 'results';
 
   if (!isFinalRound) {
-    if (!state.challengeState) {
-      state.challengeState = createInitialChallengeMatchState(state.settings.totalRounds);
-    }
+    state.challengeState = ensureChallengeStateForMatch(
+      state.challengeState,
+      state.settings.totalRounds,
+      round.roundNumber,
+    );
     if (
       shouldTriggerChallengeAfterRound(
         state.challengeState,

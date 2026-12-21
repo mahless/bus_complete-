@@ -13,6 +13,7 @@ import {
   closeChallengeWithoutWinner,
   createInitialChallengeMatchState,
   dismissResolvedChallenge,
+  ensureChallengeStateForMatch,
   shouldTriggerChallengeAfterRound,
   triggerSurpriseChallengeInPlace,
 } from '../engine/challenges.ts';
@@ -1110,11 +1111,11 @@ export class RoomManager {
     record.state.phase = isFinalRound ? 'finished' : 'results';
 
     if (!isFinalRound) {
-      if (!record.state.challengeState) {
-        record.state.challengeState = createInitialChallengeMatchState(
-          record.state.settings.totalRounds,
-        );
-      }
+      record.state.challengeState = ensureChallengeStateForMatch(
+        record.state.challengeState,
+        record.state.settings.totalRounds,
+        round.roundNumber,
+      );
       if (
         shouldTriggerChallengeAfterRound(
           record.state.challengeState,

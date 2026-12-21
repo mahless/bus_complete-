@@ -90,6 +90,90 @@ export function createInitialChallengeMatchState(
 }
 
 /**
+ * Ensures a match's challengeState is structurally valid and never silently misses challenges
+ * when an existing/legacy room resumes mid-match (without `challengeState`, with missing keys,
+ * or with a stale schedule pointing only to rounds that have already passed).
+ * Preserves valid existing secret schedules unchanged.
+ */
+export function ensureChallengeStateForMatch(
+  existing: Partial<ChallengeMatchState> | null | undefined,
+  totalRounds: number,
+  currentCompletedRoundNumber: number,
+  bank: readonly ChallengeQuestion[] = QUESTION_BANK,
+  randomFn?: () => number,
+): ChallengeMatchState {
+  const targetCount = getChallengeCountForRounds(totalRounds);
+  const validBankIds = new Set(bank.map((q) => q.id));
+
+  const triggeredAfterRounds = Array.isArray(existing?.triggeredAfterRounds)
+    ? Array.from(
+        new Set(
+          existing.triggeredAfterRounds.filter(
+            (n): n is number => Number.isInteger(n) && n >= 1 && n < totalRounds,
+          ),
+        ),
+      ).sort((a, b) => a - b)
+    : [];
+
+  const rawScheduled = Array.isArray(existing?.scheduledAfterRounds)
+    ? Array.from(
+        new Set(
+          existing.scheduledAfterRounds.filter(
+            (n): n is number => Number.isInteger(n) && n >= 1 && n < totalRounds,
+          ),
+        ),
+      ).sort((a, b) => a - b)
+    : [];
+
+  const triggeredSet = new Set(triggeredAfterRounds);
+  const upcomingScheduled = rawScheduled.filter(
+    (n) => n >= currentCompletedRoundNumber && !triggeredSet.has(n),
+  );
+
+  const scheduledAfterRounds = [...rawScheduled];
+  const deficit = targetCount - (triggeredAfterRounds.length + upcomingScheduled.length);
+
+  if (deficit > 0 && currentCompletedRoundNumber < totalRounds) {
+    const scheduledSet = new Set(scheduledAfterRounds);
+    const remainingGaps: number[] = [];
+    for (let r = Math.max(1, currentCompletedRoundNumber); r < totalRounds; r++) {
+      if (!scheduledSet.has(r) && !triggeredSet.has(r)) {
+        remainingGaps.push(r);
+      }
+    }
+
+    let needed = deficit;
+    while (needed > 0 && remainingGaps.length > 0) {
+      const idx = getSecureRandomInt(remainingGaps.length, randomFn);
+      const [gap] = remainingGaps.splice(idx, 1);
+      scheduledAfterRounds.push(gap);
+      needed -= 1;
+    }
+    scheduledAfterRounds.sort((a, b) => a - b);
+  }
+
+  const usedQuestionIds = Array.isArray(existing?.usedQuestionIds)
+    ? existing.usedQuestionIds.filter((id): id is string => typeof id === 'string' && validBankIds.has(id))
+    : [];
+  const recentTypes = Array.isArray(existing?.recentTypes) ? [...existing.recentTypes] : [];
+  const recentCategories = Array.isArray(existing?.recentCategories)
+    ? [...existing.recentCategories]
+    : [];
+  const history = Array.isArray(existing?.history) ? [...existing.history] : [];
+
+  return {
+    totalChallenges: targetCount,
+    scheduledAfterRounds,
+    triggeredAfterRounds,
+    usedQuestionIds,
+    recentTypes,
+    recentCategories,
+    activeChallenge: existing?.activeChallenge ?? null,
+    history,
+  };
+}
+
+/**
  * Picks a non-repeating random question while maximizing variety across question types and domains.
  */
 export function pickNextChallengeQuestion(params: {
@@ -234,9 +318,15 @@ export function shouldTriggerChallengeAfterRound(
 ): boolean {
   if (!challengeState) return false;
   if (completedRoundNumber >= totalRounds) return false;
-  if (challengeState.activeChallenge !== null) return false;
+  if (challengeState.activeChallenge) return false;
+  if (!Array.isArray(challengeState.scheduledAfterRounds)) return false;
   if (!challengeState.scheduledAfterRounds.includes(completedRoundNumber)) return false;
-  if (challengeState.triggeredAfterRounds.includes(completedRoundNumber)) return false;
+  if (
+    Array.isArray(challengeState.triggeredAfterRounds) &&
+    challengeState.triggeredAfterRounds.includes(completedRoundNumber)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -252,7 +342,19 @@ export function triggerSurpriseChallengeInPlace(params: {
 }): ActiveChallenge | null {
   const { challengeState, afterRoundNumber } = params;
   // Never start a second challenge before the previous one finishes and is resolved
-  if (challengeState.activeChallenge !== null) return null;
+  if (challengeState.activeChallenge) return null;
+  if (!Array.isArray(challengeState.triggeredAfterRounds)) {
+    challengeState.triggeredAfterRounds = [];
+  }
+  if (!Array.isArray(challengeState.usedQuestionIds)) {
+    challengeState.usedQuestionIds = [];
+  }
+  if (!Array.isArray(challengeState.recentTypes)) {
+    challengeState.recentTypes = [];
+  }
+  if (!Array.isArray(challengeState.recentCategories)) {
+    challengeState.recentCategories = [];
+  }
   if (challengeState.triggeredAfterRounds.includes(afterRoundNumber)) return null;
 
   const picked = pickNextChallengeQuestion({

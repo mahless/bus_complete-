@@ -192,7 +192,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       </section>
 
       {/* Completed Surprise Challenges Log (only shown after challenges occur; never reveals upcoming ones) */}
-      {room.challengeState && room.challengeState.history.length > 0 && (
+      {Array.isArray(room.challengeState?.history) && room.challengeState.history.length > 0 && (
         <section
           className="ticket-surface rounded-3xl p-5 sm:p-6 mb-6"
           data-testid="challenge-history-section"
