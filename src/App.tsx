@@ -16,6 +16,7 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { ResultsScreen } from './components/ResultsScreen.tsx';
 import { ReturnControlModal } from './components/ReturnControlModal.tsx';
 import { ReviewScreen } from './components/ReviewScreen.tsx';
+import { SurpriseChallengeScreen } from './components/SurpriseChallengeScreen.tsx';
 import {
   getGuardState,
   useMobileBackNavigation,
@@ -1464,7 +1465,24 @@ export default function App() {
               />
             )}
 
-            {(room.phase === 'results' || room.phase === 'finished') && (
+            {room.phase === 'results' && room.challengeState?.activeChallenge && (
+              <SurpriseChallengeScreen
+                room={room}
+                challenge={room.challengeState.activeChallenge}
+                currentPlayerId={activeCreds.playerId}
+                serverOffsetMs={serverOffsetMs}
+                onSubmitAnswer={(answer) => getActiveClient()?.submitChallengeAnswer(answer)}
+                onReviewSubmission={(playerId, approve) =>
+                  getActiveClient()?.reviewChallengeSubmission(playerId, approve)
+                }
+                onCloseNoWinner={() => getActiveClient()?.closeChallengeNoWinner()}
+                onDismiss={() => getActiveClient()?.dismissChallenge()}
+                onClaimHost={() => void getActiveClient()?.claimHost()}
+              />
+            )}
+
+            {((room.phase === 'results' && !room.challengeState?.activeChallenge) ||
+              room.phase === 'finished') && (
               <ResultsScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}

@@ -8,7 +8,9 @@ import {
   RotateCcw,
   Trophy,
   XCircle,
+  Zap,
 } from 'lucide-react';
+import { QUESTION_CATEGORY_LABEL_MAP } from '../data/questions/types.ts';
 import type { PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { PlayerAvatar } from './Avatars.tsx';
@@ -188,6 +190,53 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
           })}
         </ol>
       </section>
+
+      {/* Completed Surprise Challenges Log (only shown after challenges occur; never reveals upcoming ones) */}
+      {room.challengeState && room.challengeState.history.length > 0 && (
+        <section
+          className="ticket-surface rounded-3xl p-5 sm:p-6 mb-6"
+          data-testid="challenge-history-section"
+        >
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F1D36] mb-3 flex items-center gap-2">
+            <Zap className="w-5 h-5 text-amber-500 shrink-0" aria-hidden="true" />
+            <span>سجل التحديات المفاجئة ({room.challengeState.history.length})</span>
+          </h2>
+          <ul className="space-y-2.5">
+            {room.challengeState.history.map((entry) => (
+              <li
+                key={entry.id}
+                className="rounded-2xl border border-amber-300/80 bg-amber-50/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-slate-600">
+                    بعد الجولة {entry.afterRoundNumber} · {QUESTION_CATEGORY_LABEL_MAP[entry.category]}
+                  </p>
+                  <p className="text-sm font-extrabold text-[#0F1D36] mt-0.5 leading-snug">
+                    {entry.question}
+                  </p>
+                  <p className="text-xs font-bold text-slate-600 mt-0.5">
+                    الإجابة الصحيحة: {entry.correctAnswer}
+                  </p>
+                </div>
+                <div className="shrink-0 flex items-center justify-between sm:flex-col sm:items-end gap-2 pt-2 sm:pt-0 border-t border-amber-200/70 sm:border-t-0">
+                  {entry.winnerPlayerId ? (
+                    <>
+                      <p className="text-xs font-extrabold text-emerald-700">
+                        الفائز: {entry.winnerPlayerName}
+                      </p>
+                      <p dir="ltr" className="font-mono-num text-sm font-black text-emerald-700">
+                        +{entry.pointsAwarded}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs font-bold text-slate-500">بدون فائز (0)</p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Detailed Round Answers Breakdown */}
       {latestRound && (

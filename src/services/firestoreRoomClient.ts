@@ -21,6 +21,15 @@ import {
   sanitizeAnswerText,
   sanitizeUsedLetters,
 } from '../engine/arabic.ts';
+import {
+  applyChallengeSubmission,
+  applyHostChallengeDecision,
+  closeChallengeWithoutWinner,
+  createInitialChallengeMatchState,
+  dismissResolvedChallenge,
+  shouldTriggerChallengeAfterRound,
+  triggerSurpriseChallengeInPlace,
+} from '../engine/challenges.ts';
 import { cloneDefaultCategories, validateCategoriesList } from '../engine/categories.ts';
 import { scoreRound } from '../engine/scoring.ts';
 import type {
@@ -237,8 +246,28 @@ function finalizeRoundScoreInPlace(state: StoredRoomState): void {
     }
   }
 
-  state.phase =
-    round.roundNumber >= state.settings.totalRounds ? 'finished' : 'results';
+  const isFinalRound = round.roundNumber >= state.settings.totalRounds;
+  state.phase = isFinalRound ? 'finished' : 'results';
+
+  if (!isFinalRound) {
+    if (!state.challengeState) {
+      state.challengeState = createInitialChallengeMatchState(state.settings.totalRounds);
+    }
+    if (
+      shouldTriggerChallengeAfterRound(
+        state.challengeState,
+        round.roundNumber,
+        state.settings.totalRounds,
+      )
+    ) {
+      triggerSurpriseChallengeInPlace({
+        challengeState: state.challengeState,
+        afterRoundNumber: round.roundNumber,
+        nowMs: Date.now(),
+      });
+    }
+  }
+
   state.updatedAt = Date.now();
 }
 
@@ -320,6 +349,7 @@ export class FirestoreRoomClient {
       players: [hostPlayer],
       currentRound: null,
       completedRounds: [],
+      challengeState: createInitialChallengeMatchState(totalRounds),
     };
 
     const path = `liveRooms/${code}`;
@@ -926,9 +956,14 @@ export class FirestoreRoomClient {
       if (state.phase !== 'lobby') return 'يمكن تعديل الإعدادات في غرفة الانتظار فقط.';
 
       if (typeof payload.totalRounds === 'number' && Number.isFinite(payload.totalRounds)) {
-        state.settings.totalRounds = Math.min(
+        const nextRounds = Math.min(
           MAX_ROUNDS,
           Math.max(MIN_ROUNDS, Math.round(payload.totalRounds)),
+        );
+        state.settings.totalRounds = nextRounds;
+        state.challengeState = createInitialChallengeMatchState(
+          nextRounds,
+          state.challengeState?.usedQuestionIds ?? [],
         );
       }
       if (Array.isArray(payload.categories)) {
@@ -955,6 +990,13 @@ export class FirestoreRoomClient {
       if (nextRoundNumber > state.settings.totalRounds) {
         state.phase = 'finished';
         return;
+      }
+
+      if (state.challengeState?.activeChallenge) {
+        if (state.challengeState.activeChallenge.status === 'active') {
+          return 'أكمل اعتماد التحدي المفاجئ الحالي أولًا قبل بدء الجولة التالية.';
+        }
+        state.challengeState.activeChallenge = null;
       }
 
       const { letter, nextUsedLetters } = pickNextArabicLetter(state.usedLetters);
@@ -1345,11 +1387,85 @@ export class FirestoreRoomClient {
         currentUsed.length >= PLAYABLE_ARABIC_LETTERS.length
           ? currentUsed.slice(-1)
           : currentUsed;
+      state.challengeState = createInitialChallengeMatchState(
+        state.settings.totalRounds,
+        state.challengeState?.usedQuestionIds ?? [],
+      );
       for (const p of state.players) {
         p.totalScore = 0;
         p.isReady = p.id === state.hostId;
       }
     });
+  }
+
+  public submitChallengeAnswer(rawAnswer: string): void {
+    void this.mutateRoom(
+      (state, uid) => {
+        const active = state.challengeState?.activeChallenge;
+        if (!active || active.status !== 'active') {
+          return 'لا يوجد تحدٍ نشط حاليًا.';
+        }
+        const player = state.players.find((p) => p.id === uid);
+        if (!player) return 'NOOP';
+        const result = applyChallengeSubmission({
+          active,
+          player,
+          rawAnswer,
+          nowMs: Date.now(),
+        });
+        if (!result.ok) return result.error;
+      },
+      7,
+      {
+        notifyOnFailure: 'تعذر إرسال إجابتك في التحدي بسبب ضعف الشبكة، حاول مجددًا.',
+      },
+    );
+  }
+
+  public reviewChallengeSubmission(targetPlayerId: string, approve: boolean): void {
+    void this.mutateRoom(
+      (state, uid) => {
+        if (!state.challengeState) return 'NOOP';
+        const result = applyHostChallengeDecision({
+          challengeState: state.challengeState,
+          players: state.players,
+          hostId: state.hostId,
+          actorId: uid,
+          targetPlayerId,
+          approve,
+          nowMs: Date.now(),
+        });
+        if (!result.ok) return result.error;
+      },
+      7,
+      {
+        notifyOnFailure: 'تعذر حفظ قرار التحدي، حاول مجددًا.',
+      },
+    );
+  }
+
+  public closeChallengeNoWinner(): void {
+    void this.mutateRoom((state, uid) => {
+      if (!state.challengeState) return 'NOOP';
+      const result = closeChallengeWithoutWinner({
+        challengeState: state.challengeState,
+        hostId: state.hostId,
+        actorId: uid,
+        nowMs: Date.now(),
+      });
+      if (!result.ok) return result.error;
+    }, 7);
+  }
+
+  public dismissChallenge(): void {
+    void this.mutateRoom((state, uid) => {
+      const result = dismissResolvedChallenge({
+        challengeState: state.challengeState,
+        hostId: state.hostId,
+        actorId: uid,
+      });
+      if (!result.ok) return result.error;
+    }, 7);
   }
 
   public leaveRoom(): Promise<void> {

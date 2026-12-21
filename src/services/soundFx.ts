@@ -90,6 +90,18 @@ class SoundEffects {
       this.playTone(n, 0.22, 'triangle', 0.09, idx * 0.11);
     });
   }
+
+  public playChallengeAlert(): void {
+    this.playTone(587.33, 0.12, 'triangle', 0.1, 0);
+    this.playTone(783.99, 0.12, 'triangle', 0.1, 0.11);
+    this.playTone(1046.5, 0.28, 'triangle', 0.11, 0.22);
+  }
+
+  public playChallengeWin(): void {
+    this.playTone(659.25, 0.14, 'triangle', 0.1, 0);
+    this.playTone(880, 0.14, 'triangle', 0.1, 0.1);
+    this.playTone(1174.66, 0.3, 'triangle', 0.11, 0.2);
+  }
 }
 
 export const soundFx = new SoundEffects();

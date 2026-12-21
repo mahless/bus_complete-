@@ -1,3 +1,9 @@
+import type {
+  QuestionCategoryId,
+  QuestionDifficulty,
+  QuestionType,
+} from '../data/questions/types.ts';
+
 export type RoomPhase = 'lobby' | 'playing' | 'reviewing' | 'results' | 'finished';
 
 export type RoundEndReason = 'autobus_complete' | 'timeout';
@@ -117,6 +123,78 @@ export interface RoomSettings {
   scoringRules: ScoringRules;
 }
 
+export interface ChallengeQuestionSnapshot {
+  id: string;
+  category: QuestionCategoryId;
+  type: QuestionType;
+  question: string;
+  correctAnswer: string;
+  acceptedAnswers?: string[];
+  options?: [string, string, string];
+  targetLetter?: string;
+  difficulty: QuestionDifficulty;
+  source: string;
+}
+
+export type ChallengeSubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ChallengeSubmission {
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  answer: string;
+  normalizedAnswer: string;
+  submittedAt: number;
+  order: number;
+  status: ChallengeSubmissionStatus;
+  reviewedAt: number | null;
+}
+
+export interface ActiveChallenge {
+  id: string;
+  afterRoundNumber: number;
+  sequenceNumber: number;
+  totalChallenges: number;
+  question: ChallengeQuestionSnapshot;
+  startedAt: number;
+  status: 'active' | 'resolved';
+  submissions: ChallengeSubmission[];
+  winnerPlayerId: string | null;
+  winnerPlayerName: string | null;
+  pointsAwarded: number;
+  pointsApplied: boolean;
+  resolvedAt: number | null;
+  resolutionReason: 'winner_approved' | 'no_correct_answer' | null;
+}
+
+export interface ChallengeHistoryEntry {
+  id: string;
+  afterRoundNumber: number;
+  questionId: string;
+  category: QuestionCategoryId;
+  type: QuestionType;
+  question: string;
+  correctAnswer: string;
+  winnerPlayerId: string | null;
+  winnerPlayerName: string | null;
+  winningAnswer: string | null;
+  pointsAwarded: number;
+  resolvedAt: number;
+  resolutionReason: 'winner_approved' | 'no_correct_answer';
+}
+
+export interface ChallengeMatchState {
+  totalChallenges: number;
+  /** Secret schedule: round numbers after which a surprise challenge triggers (never displayed beforehand to players) */
+  scheduledAfterRounds: number[];
+  triggeredAfterRounds: number[];
+  usedQuestionIds: string[];
+  recentTypes: QuestionType[];
+  recentCategories: QuestionCategoryId[];
+  activeChallenge: ActiveChallenge | null;
+  history: ChallengeHistoryEntry[];
+}
+
 export interface PublicRoomState {
   code: string;
   phase: RoomPhase;
@@ -128,6 +206,7 @@ export interface PublicRoomState {
   players: Player[];
   currentRound: RoundState | null;
   completedRounds: RoundScoreResult[];
+  challengeState?: ChallengeMatchState;
   serverNow: number;
 }
 
@@ -159,7 +238,11 @@ export type ClientWSMessage =
   | { type: 'room:claim_host' }
   | { type: 'room:next_round' }
   | { type: 'room:play_again' }
-  | { type: 'room:leave' };
+  | { type: 'room:leave' }
+  | { type: 'challenge:submit_answer'; answer: string }
+  | { type: 'challenge:review_submission'; playerId: string; approve: boolean }
+  | { type: 'challenge:close_no_winner' }
+  | { type: 'challenge:dismiss' };
 
 export type ServerWSMessage =
   | { type: 'room:state'; room: PublicRoomState }

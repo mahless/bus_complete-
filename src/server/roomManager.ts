@@ -7,6 +7,15 @@ import {
   sanitizeAnswerText,
   sanitizeUsedLetters,
 } from '../engine/arabic.ts';
+import {
+  applyChallengeSubmission,
+  applyHostChallengeDecision,
+  closeChallengeWithoutWinner,
+  createInitialChallengeMatchState,
+  dismissResolvedChallenge,
+  shouldTriggerChallengeAfterRound,
+  triggerSurpriseChallengeInPlace,
+} from '../engine/challenges.ts';
 import { cloneDefaultCategories, validateCategoriesList } from '../engine/categories.ts';
 import { scoreRound } from '../engine/scoring.ts';
 import type {
@@ -318,6 +327,7 @@ export class RoomManager {
         players: [hostPlayer],
         currentRound: null,
         completedRounds: [],
+        challengeState: createInitialChallengeMatchState(totalRounds),
       },
       authTokens: {
         [playerId]: this.hashToken(sessionToken),
@@ -553,9 +563,14 @@ export class RoomManager {
     }
 
     if (typeof payload.totalRounds === 'number' && Number.isFinite(payload.totalRounds)) {
-      record.state.settings.totalRounds = Math.min(
+      const nextRounds = Math.min(
         MAX_ROUNDS,
         Math.max(MIN_ROUNDS, Math.round(payload.totalRounds)),
+      );
+      record.state.settings.totalRounds = nextRounds;
+      record.state.challengeState = createInitialChallengeMatchState(
+        nextRounds,
+        record.state.challengeState?.usedQuestionIds ?? [],
       );
     }
 
@@ -629,6 +644,18 @@ export class RoomManager {
     if (record.state.completedRounds.length >= record.state.settings.totalRounds) {
       this.sendToSocket(ws, { type: 'error', code: 'MATCH_FINISHED', message: 'اكتملت جميع الجولات بالفعل.' });
       return;
+    }
+
+    if (record.state.challengeState?.activeChallenge) {
+      if (record.state.challengeState.activeChallenge.status === 'active') {
+        this.sendToSocket(ws, {
+          type: 'error',
+          code: 'CHALLENGE_ACTIVE',
+          message: 'أكمل اعتماد التحدي المفاجئ الحالي أولًا قبل بدء الجولة التالية.',
+        });
+        return;
+      }
+      record.state.challengeState.activeChallenge = null;
     }
 
     const roundNumber = record.state.completedRounds.length + 1;
@@ -1082,8 +1109,148 @@ export class RoomManager {
     const isFinalRound = record.state.completedRounds.length >= record.state.settings.totalRounds;
     record.state.phase = isFinalRound ? 'finished' : 'results';
 
+    if (!isFinalRound) {
+      if (!record.state.challengeState) {
+        record.state.challengeState = createInitialChallengeMatchState(
+          record.state.settings.totalRounds,
+        );
+      }
+      if (
+        shouldTriggerChallengeAfterRound(
+          record.state.challengeState,
+          round.roundNumber,
+          record.state.settings.totalRounds,
+        )
+      ) {
+        triggerSurpriseChallengeInPlace({
+          challengeState: record.state.challengeState,
+          afterRoundNumber: round.roundNumber,
+          nowMs: Date.now(),
+        });
+      }
+    }
+
     this.persist();
     this.broadcastRoomState(roomCode);
+  }
+
+  // ==================== Surprise Challenges ====================
+
+  public handleSubmitChallengeAnswer(ws: WebSocket, rawAnswer: string): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+    const active = record.state.challengeState?.activeChallenge;
+    if (!active || active.status !== 'active') {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'CHALLENGE_CLOSED',
+        message: 'لا يوجد تحدٍ نشط حاليًا.',
+      });
+      return;
+    }
+
+    const result = applyChallengeSubmission({
+      active,
+      player,
+      rawAnswer: typeof rawAnswer === 'string' ? rawAnswer : '',
+      nowMs: Date.now(),
+    });
+    if (!result.ok) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'CHALLENGE_SUBMIT_REJECTED',
+        message: result.error,
+      });
+      return;
+    }
+
+    player.lastSeenAt = Date.now();
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
+  }
+
+  public handleReviewChallengeSubmission(
+    ws: WebSocket,
+    targetPlayerId: string,
+    approve: boolean,
+  ): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+    if (!record.state.challengeState) return;
+
+    const result = applyHostChallengeDecision({
+      challengeState: record.state.challengeState,
+      players: record.state.players,
+      hostId: record.state.hostId,
+      actorId: player.id,
+      targetPlayerId: typeof targetPlayerId === 'string' ? targetPlayerId : '',
+      approve: Boolean(approve),
+      nowMs: Date.now(),
+    });
+    if (!result.ok) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'CHALLENGE_REVIEW_REJECTED',
+        message: result.error,
+      });
+      return;
+    }
+
+    player.lastSeenAt = Date.now();
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
+  }
+
+  public handleCloseChallengeNoWinner(ws: WebSocket): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+    if (!record.state.challengeState) return;
+
+    const result = closeChallengeWithoutWinner({
+      challengeState: record.state.challengeState,
+      hostId: record.state.hostId,
+      actorId: player.id,
+      nowMs: Date.now(),
+    });
+    if (!result.ok) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'CHALLENGE_CLOSE_REJECTED',
+        message: result.error,
+      });
+      return;
+    }
+
+    player.lastSeenAt = Date.now();
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
+  }
+
+  public handleDismissChallenge(ws: WebSocket): void {
+    const ctx = this.getBinding(ws);
+    if (!ctx) return;
+    const { binding, record, player } = ctx;
+
+    const result = dismissResolvedChallenge({
+      challengeState: record.state.challengeState,
+      hostId: record.state.hostId,
+      actorId: player.id,
+    });
+    if (!result.ok) {
+      this.sendToSocket(ws, {
+        type: 'error',
+        code: 'CHALLENGE_DISMISS_REJECTED',
+        message: result.error,
+      });
+      return;
+    }
+
+    player.lastSeenAt = Date.now();
+    this.persist();
+    this.broadcastRoomState(binding.roomCode);
   }
 
   public handlePlayAgain(ws: WebSocket): void {
@@ -1111,6 +1278,10 @@ export class RoomManager {
     // Keep usedLetters across rematches so the next match draws fresh unseen letters
     const cleanUsed = sanitizeUsedLetters(record.state.usedLetters);
     record.state.usedLetters = cleanUsed.length >= 26 ? cleanUsed.slice(-1) : cleanUsed;
+    record.state.challengeState = createInitialChallengeMatchState(
+      record.state.settings.totalRounds,
+      record.state.challengeState?.usedQuestionIds ?? [],
+    );
     for (const p of record.state.players) {
       p.totalScore = 0;
       p.isReady = p.isHost;

@@ -444,4 +444,20 @@ export class RealtimeClient {
   public leaveRoom(): void {
     this.send({ type: 'room:leave' });
   }
+
+  public submitChallengeAnswer(answer: string): void {
+    this.send({ type: 'challenge:submit_answer', answer });
+  }
+
+  public reviewChallengeSubmission(playerId: string, approve: boolean): void {
+    this.send({ type: 'challenge:review_submission', playerId, approve });
+  }
+
+  public closeChallengeNoWinner(): void {
+    this.send({ type: 'challenge:close_no_winner' });
+  }
+
+  public dismissChallenge(): void {
+    this.send({ type: 'challenge:dismiss' });
+  }
 }

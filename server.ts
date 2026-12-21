@@ -197,6 +197,18 @@ async function startServer() {
           case 'room:leave':
             roomManager.handleLeaveRoom(ws);
             break;
+          case 'challenge:submit_answer':
+            roomManager.handleSubmitChallengeAnswer(ws, parsed.answer);
+            break;
+          case 'challenge:review_submission':
+            roomManager.handleReviewChallengeSubmission(ws, parsed.playerId, parsed.approve);
+            break;
+          case 'challenge:close_no_winner':
+            roomManager.handleCloseChallengeNoWinner(ws);
+            break;
+          case 'challenge:dismiss':
+            roomManager.handleDismissChallenge(ws);
+            break;
         }
       } catch (error) {
         console.error('WebSocket message handling error:', error);
