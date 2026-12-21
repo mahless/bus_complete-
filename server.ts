@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -29,6 +30,25 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, serverNow: Date.now() });
+  });
+
+  // Always serve fresh build version metadata so connected clients detect deployments immediately
+  app.get('/version.json', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    const distVersionPath = path.resolve(__dirname, 'dist', 'version.json');
+    if (IS_PRODUCTION && fs.existsSync(distVersionPath)) {
+      try {
+        const raw = fs.readFileSync(distVersionPath, 'utf-8');
+        res.type('application/json').send(raw);
+        return;
+      } catch {
+        // Fall through to default payload
+      }
+    }
+    res.json({ version: 'dev', builtAt: new Date().toISOString() });
   });
 
   app.get('/api/rooms', (_req, res) => {
@@ -122,8 +142,31 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const NO_CACHE_FILES = new Set([
+      'index.html',
+      'sw.js',
+      'registerSW.js',
+      'manifest.webmanifest',
+      'version.json',
+    ]);
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const baseName = path.basename(filePath);
+          if (NO_CACHE_FILES.has(baseName)) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

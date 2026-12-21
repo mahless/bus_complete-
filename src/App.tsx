@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { LayoutGrid, Volume2, VolumeX } from 'lucide-react';
+import { LayoutGrid, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
   PlayerProfile,
@@ -54,6 +54,7 @@ import {
   type RoomActivityLogEntry,
 } from './services/roomActivityLog.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
+import { initAppAutoUpdater, type AppUpdaterHandle } from './pwa/appUpdater.ts';
 import {
   clearActiveSession,
   clearRoundDrafts,
@@ -142,6 +143,8 @@ export default function App() {
   const [deletingActivityCode, setDeletingActivityCode] = useState<string | null>(null);
   const [clearingActivityLogs, setClearingActivityLogs] = useState(false);
   const [syncingOwnAnswers, setSyncingOwnAnswers] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const updaterRef = useRef<AppUpdaterHandle | null>(null);
 
   // Read optional invite room code from URL (?room=CODE)
   const [initialRoomCode] = useState<string>(() => {
@@ -266,16 +269,29 @@ export default function App() {
   const getActiveClient = () =>
     transportRef.current === 'firestore' ? firestoreRoomRef.current : realtimeRef.current;
 
-  // Wake up backend server on boot (helpful for installed PWAs & cold starts) and cleanup on unmount
+  // Wake up backend server on boot (helpful for installed PWAs & cold starts), start instant auto-updater, and cleanup on unmount
   useEffect(() => {
     warmUpServer();
+    const updater = initAppAutoUpdater({
+      onUpdateReady: () => {
+        setUpdateAvailable(true);
+      },
+      onApplyingUpdate: () => {
+        setUpdateAvailable(false);
+        showToast('جارٍ تطبيق التحديث الجديد الآن...', 5000);
+      },
+    });
+    updaterRef.current = updater;
+
     return () => {
+      updater.dispose();
+      updaterRef.current = null;
       realtimeRef.current?.disconnect();
       firestoreRoomRef.current?.disconnect();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
     };
-  }, []);
+  }, [showToast]);
 
   // Firebase Auth listener & Cloud User Profile synchronization
   useEffect(() => {
@@ -465,10 +481,12 @@ export default function App() {
     };
   }, [initialRoomCode, cloudUser]);
 
-  // Mirror current UI state on document.body.dataset.state & scroll to top on view/phase change
+  // Mirror current UI state on document.body.dataset.state, scroll to top, & sync auto-updater safety phase
   useEffect(() => {
+    const activePhase = view === 'room' ? (room?.phase ?? null) : null;
     const stateLabel = view === 'room' && room ? room.phase : view;
     document.body.dataset.state = stateLabel;
+    updaterRef.current?.setCurrentRoomPhase(activePhase);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [view, room?.phase]);
 
@@ -1571,6 +1589,28 @@ export default function App() {
         onDeleteActivityLog={(code) => void handleDeleteActivityLog(code)}
         onClearActivityLogs={() => void handleClearActivityLogs()}
       />
+
+      {updateAvailable && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 inset-x-0 z-[95] flex justify-center px-4 pointer-events-none"
+        >
+          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-[#0F1D36] text-white px-4 py-2.5 shadow-2xl border-2 border-amber-400">
+            <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="text-xs sm:text-sm font-bold whitespace-nowrap">
+              يتوفر تحديث جديد للتطبيق
+            </span>
+            <button
+              type="button"
+              onClick={() => void updaterRef.current?.applyPendingUpdate()}
+              className="min-h-[34px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] text-xs font-extrabold whitespace-nowrap btn-tactile"
+            >
+              تحديث الآن
+            </button>
+          </div>
+        </div>
+      )}
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
 

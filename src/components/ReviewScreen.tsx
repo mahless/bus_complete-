@@ -302,29 +302,25 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 pt-3.5 ticket-divider flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-          <Crown className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-          {isHost ? (
-            <div className="space-y-1">
-              <p>
-                جميع الإجابات مقبولة افتراضيًا: اضغط زر (م) لاحتساب الإجابة مكررة (5 نقاط) أو (×)
-                لرفض الإجابة الخاطئة، ثم اضغط «اعتماد المراجعة وعرض النقاط» في نهاية الصفحة.
+        {(!isHost || settlingAnswers) && (
+          <div className="mt-4 pt-3.5 ticket-divider flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            {isHost ? (
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>جارٍ استلام آخر إجابات اللاعبين عبر الشبكة...</span>
               </p>
-              {settlingAnswers && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  <span>جارٍ استلام آخر إجابات اللاعبين عبر الشبكة...</span>
+            ) : (
+              <>
+                <Crown className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <p>
+                  المضيف <strong className="text-[#0F1D36]">«{hostPlayer?.name ?? 'المضيف'}»</strong>{' '}
+                  هو المسؤول فقط عن مراجعة واعتماد الإجابات الصحيحة الآن — يمكنك متابعة القرارات مباشرة
+                  أدناه.
                 </p>
-              )}
-            </div>
-          ) : (
-            <p>
-              المضيف <strong className="text-[#0F1D36]">«{hostPlayer?.name ?? 'المضيف'}»</strong>{' '}
-              هو المسؤول فقط عن مراجعة واعتماد الإجابات الصحيحة الآن — يمكنك متابعة القرارات مباشرة
-              أدناه.
-            </p>
-          )}
-        </div>
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Interactive Category Filter Bar */}
