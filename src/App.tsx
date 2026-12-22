@@ -69,6 +69,10 @@ import {
   fetchPlayerTitles,
   getAuthHeader,
 } from './services/titlesApi.ts';
+import {
+  buildMatchIdForTitles,
+  recordCompletedMatchInFirestore,
+} from './services/titlesFirestore.ts';
 import { initAppAutoUpdater, type AppUpdaterHandle } from './pwa/appUpdater.ts';
 import {
   clearActiveSession,
@@ -193,11 +197,21 @@ export default function App() {
   const roomRef = useRef<PublicRoomState | null>(null);
   const profileSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncedRoomKeyRef = useRef<string | null>(null);
+  const recordedFinishKeyRef = useRef<string | null>(null);
+  const ownTitleBadgeRef = useRef<PlayerTitleBadge | null>(null);
   activeCredsRef.current = activeCreds;
   roomRef.current = room;
 
   profileRef.current = profile;
   cloudProfileRef.current = cloudProfile;
+  ownTitleBadgeRef.current = myTitlesSummary
+    ? {
+        highestTier: myTitlesSummary.highestTier,
+        equippedTitleId: myTitlesSummary.equippedTitleId,
+        equippedTitleName: myTitlesSummary.equippedTitleName,
+        equippedTitleTier: myTitlesSummary.equippedTitleTier,
+      }
+    : null;
 
   const showToast = useCallback((msg: string, durationMs = 4000) => {
     setToastMessage(msg);
@@ -244,13 +258,60 @@ export default function App() {
       if (prev && prev !== nextRoom.phase) {
         if (nextRoom.phase === 'finished') {
           soundFx.playVictory();
-          if (cloudUserRef.current) {
-            void refreshMyTitles(cloudUserRef.current);
-          }
         }
         if (nextRoom.phase === 'results' || nextRoom.phase === 'finished') {
           if (nextRoom.currentRound) {
             clearRoundDrafts(nextRoom.code, nextRoom.currentRound.roundNumber);
+          }
+        }
+      }
+      if (nextRoom.phase === 'finished') {
+        const user = cloudUserRef.current;
+        const myPlayerId = activeCredsRef.current?.playerId;
+        if (user && myPlayerId) {
+          const matchKey = `${user.uid}_${buildMatchIdForTitles(nextRoom)}`;
+          if (recordedFinishKeyRef.current !== matchKey) {
+            recordedFinishKeyRef.current = matchKey;
+            const myName =
+              nextRoom.players.find((p) => p.id === myPlayerId)?.name ??
+              (profileRef.current.name.trim() || user.displayName || 'لاعب');
+            void recordCompletedMatchInFirestore({
+              uid: user.uid,
+              room: nextRoom,
+              playerId: myPlayerId,
+              playerName: myName,
+            })
+              .then((res) => {
+                if (res.summary) {
+                  setMyTitlesSummary(res.summary);
+                  setTitlesViewTarget((cur) =>
+                    cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
+                  );
+                }
+                const freshUnlocks = res.unlocked.filter((u) => {
+                  if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
+                  seenModalUnlockIdsRef.current.add(u.eventId);
+                  return true;
+                });
+                if (freshUnlocks.length > 0) {
+                  setUnlockQueue((prevQueue) => [...prevQueue, ...freshUnlocks]);
+                  soundFx.playVictory();
+                }
+                if (res.announcements.length > 0) {
+                  for (const ann of res.announcements) {
+                    seenTitleToastIdsRef.current.add(ann.eventId);
+                  }
+                }
+                if (transportRef.current === 'firestore' && res.badge) {
+                  firestoreRoomRef.current?.syncMyTitleBadge(res.badge, res.announcements);
+                }
+              })
+              .catch(() => {
+                // Allow retry on next room update/reload if network dropped
+                if (recordedFinishKeyRef.current === matchKey) {
+                  recordedFinishKeyRef.current = null;
+                }
+              });
           }
         }
       }
@@ -647,6 +708,7 @@ export default function App() {
     setActiveCreds(null);
     setRoom(null);
     prevPhaseRef.current = null;
+    recordedFinishKeyRef.current = null;
     setView('home');
   }, []);
 
@@ -823,6 +885,7 @@ export default function App() {
       avatarId: profileRef.current.avatarId,
       totalRounds,
       initialUsedLetters: loadRecentUsedLetters(),
+      initialTitleBadge: ownTitleBadgeRef.current ?? undefined,
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -852,6 +915,7 @@ export default function App() {
       code: cleanCode,
       playerName: trimmedName,
       avatarId: profileRef.current.avatarId,
+      initialTitleBadge: ownTitleBadgeRef.current ?? undefined,
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -1435,23 +1499,6 @@ export default function App() {
           cur && cur.isOwn ? { ...cur, summary: res.data.summary } : cur,
         );
       } else {
-        if (res.status === 404) {
-          try {
-            const healthRes = await fetch('/api/health', { cache: 'no-store' });
-            if (!healthRes.ok) {
-              setTitlesError(
-                'خدمة الألقاب تحتاج إلى تشغيل خادم اللعبة؛ أنت تتصفح الآن نسخة ثابتة أو قديمة. حدّث الصفحة أو افتح رابط المعاينة المحدّث.',
-              );
-              return;
-            }
-            setTitlesError(
-              'نسخة الخادم الحالية لا تحتوي على خدمة الألقاب بعد. أعد تحميل الصفحة أو أعد نشر التطبيق ثم حاول مجددًا.',
-            );
-            return;
-          } catch {
-            // Fall through to res.error
-          }
-        }
         setTitlesError(res.error);
       }
     } finally {
@@ -1476,7 +1523,7 @@ export default function App() {
       if (!currentRoom) return;
       setTitlesLoading(true);
       try {
-        const res = await fetchPlayerTitles(currentRoom.code, playerId);
+        const res = await fetchPlayerTitles(currentRoom.code, playerId, playerName);
         if (res.ok) {
           setTitlesViewTarget((cur) =>
             cur && cur.playerId === playerId ? { ...cur, summary: res.data.summary } : cur,
@@ -1510,6 +1557,9 @@ export default function App() {
         setTitlesViewTarget((cur) =>
           cur && cur.isOwn ? { ...cur, summary: res.data.summary } : cur,
         );
+        if (transportRef.current === 'firestore') {
+          firestoreRoomRef.current?.syncMyTitleBadge(res.data.badge);
+        }
         showToast(
           titleId ? `تم اختيار لقب «${res.data.badge.equippedTitleName ?? ''}» بنجاح!` : 'تم إخفاء اللقب بجانب اسمك.',
           2600,

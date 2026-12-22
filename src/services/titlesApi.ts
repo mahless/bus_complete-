@@ -7,6 +7,12 @@ import type {
 } from '../engine/titles.ts';
 import type { PublicRoomState } from '../engine/types.ts';
 import { apiJson, type ApiResult } from './apiClient.ts';
+import {
+  acknowledgeTitleUnlocksInFirestore,
+  equipTitleInFirestore,
+  fetchMyTitlesFromFirestore,
+  fetchPublicTitlesFromFirestore,
+} from './titlesFirestore.ts';
 
 export async function getAuthHeader(
   user: User | null,
@@ -24,29 +30,26 @@ export async function getAuthHeader(
 export async function fetchMyTitles(
   user: User,
 ): Promise<ApiResult<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>> {
-  let headers = await getAuthHeader(user);
-  let res = await apiJson<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>(
-    '/api/titles/me',
-    { method: 'GET', headers },
-    1,
-  );
-  if (!res.ok && res.status === 401) {
-    headers = await getAuthHeader(user, true);
-    if (headers['X-Firebase-Id-Token']) {
-      res = await apiJson<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>(
-        '/api/titles/me',
-        { method: 'GET', headers },
-        0,
-      );
-    }
+  const res = await fetchMyTitlesFromFirestore(user.uid);
+  if (res.ok) {
+    return { ok: true, status: 200, data: res.data };
   }
-  return res;
+  return { ok: false, status: res.status, error: res.error };
 }
 
 export async function fetchPlayerTitles(
   roomCode: string,
   playerId: string,
+  displayName?: string,
 ): Promise<ApiResult<{ summary: PublicTitleSummary }>> {
+  // In Firestore rooms playerId is the Firebase Auth UID (doesn't start with 'pl_').
+  if (playerId && !playerId.startsWith('pl_')) {
+    const fsRes = await fetchPublicTitlesFromFirestore(playerId, displayName);
+    if (fsRes.ok) {
+      return { ok: true, status: 200, data: fsRes.data };
+    }
+    return { ok: false, status: fsRes.status, error: fsRes.error };
+  }
   return apiJson<{ summary: PublicTitleSummary }>(
     `/api/titles/player/${encodeURIComponent(roomCode)}/${encodeURIComponent(playerId)}`,
     { method: 'GET' },
@@ -58,31 +61,11 @@ export async function equipMyTitle(
   user: User,
   titleId: TitleId | null,
 ): Promise<ApiResult<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>> {
-  let headers = await getAuthHeader(user);
-  let res = await apiJson<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>(
-    '/api/titles/equip',
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ titleId }),
-    },
-    1,
-  );
-  if (!res.ok && res.status === 401) {
-    headers = await getAuthHeader(user, true);
-    if (headers['X-Firebase-Id-Token']) {
-      res = await apiJson<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>(
-        '/api/titles/equip',
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ titleId }),
-        },
-        0,
-      );
-    }
+  const res = await equipTitleInFirestore(user.uid, titleId);
+  if (res.ok) {
+    return { ok: true, status: 200, data: res.data };
   }
-  return res;
+  return { ok: false, status: res.status, error: res.error };
 }
 
 export async function acknowledgeTitleUnlocks(
@@ -92,16 +75,11 @@ export async function acknowledgeTitleUnlocks(
   if (eventIds.length === 0) {
     return { ok: true, status: 200, data: { ok: true, acknowledged: 0 } };
   }
-  const headers = await getAuthHeader(user);
-  return apiJson<{ ok: true; acknowledged: number }>(
-    '/api/titles/ack-unlock',
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ eventIds }),
-    },
-    1,
-  );
+  const res = await acknowledgeTitleUnlocksInFirestore(user.uid, eventIds);
+  if (res.ok) {
+    return { ok: true, status: 200, data: res };
+  }
+  return { ok: false, status: 500, error: res.error };
 }
 
 export async function bindRoomAuthUid(params: {

@@ -168,7 +168,7 @@ export const TitlesScreen: React.FC<TitlesScreenProps> = ({
                 سجّل الدخول لحفظ ألقابك بأمان
               </h2>
               <p className="mt-1 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                يُربط تقدّم الألقاب بحسابك ويُحتسب من الخادم فقط بعد اكتمال مباريات تضم{' '}
+                يُربط تقدّم الألقاب بحسابك ويُحفظ تلقائيًا في السحابة بعد اكتمال مباريات تضم{' '}
                 {TITLES_CONFIG.minPlayersPerMatch} لاعبين على الأقل دون أي تكرار.
               </p>
             </div>
@@ -339,7 +339,7 @@ export const TitlesScreen: React.FC<TitlesScreenProps> = ({
 
         {/* Concise Rules Footer */}
         <p className="mt-6 text-center text-xs text-slate-500 leading-relaxed">
-          تُحتسب الألقاب من الخادم فقط للمباريات المكتملة التي تضم{' '}
+          تُحتسب الألقاب وتُحفظ تلقائيًا في السحابة للمباريات المكتملة التي تضم{' '}
           {TITLES_CONFIG.minPlayersPerMatch} لاعبين على الأقل وبشكل تراكمي دون اشتراط التتابع.
           النسب تُحسب من كل خانات المباراة والخانة الفارغة ليست صحيحة.
         </p>

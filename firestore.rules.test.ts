@@ -71,4 +71,18 @@ test('firestore.rules exists and enforces all Eight Pillars invariants', () => {
   assert.match(rules, /allow delete: if isAdmin\(\) && isValidRoomCode\(roomCode\);/);
   assert.match(rules, /incoming\(\)\.playerNames\.hasAll\(existing\(\)\.playerNames\)/);
   assert.match(rules, /incoming\(\)\.memberUids\.hasAll\(existing\(\)\.memberUids\)/);
+
+  // 12. UserTitles & processedMatches security invariants
+  assert.ok(blueprint.firestore['/userTitles/{userId}']);
+  assert.ok(blueprint.firestore['/userTitles/{userId}/processedMatches/{matchId}']);
+  assert.match(rules, /match \/userTitles\/\{userId\}/);
+  assert.match(rules, /match \/processedMatches\/\{matchId\}/);
+  assert.match(rules, /isValidUserTitles\(incoming\(\), userId\)/);
+  assert.match(rules, /isValidProcessedTitleMatch\(incoming\(\), userId, matchId\)/);
+  assert.match(rules, /matchesHighestTitleTier\(data\)/);
+  assert.match(rules, /canEquipTitle\(existing\(\), incoming\(\)\.equippedTitleId\)/);
+  assert.match(rules, /incoming\(\)\.processedMatchCount == existing\(\)\.processedMatchCount \+ 1/);
+  assert.match(rules, /existing\(\)\.seenByOwner == false/);
+  assert.match(rules, /incoming\(\)\.seenByOwner == true/);
+  assert.match(rules, /existsAfter\(\/databases\/\$\(database\)\/documents\/userTitles\/\$\(userId\)\)/);
 });

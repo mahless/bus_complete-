@@ -217,6 +217,8 @@ export interface PublicRoomState {
   currentRound: RoundState | null;
   completedRounds: RoundScoreResult[];
   challengeState?: ChallengeMatchState;
+  matchNumber?: number;
+  titleAnnouncements?: TitleUnlockAnnouncement[];
   serverNow: number;
 }
 

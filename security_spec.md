@@ -22,3 +22,13 @@
 10. **Array Overflow / Denial of Wallet**: Sending `letters` array with > 15 items or `players` array with > 16 items in `/matchRecords/{matchId}` -> blocked by `.size() <= MAX` & element-type guard.
 11. **Terminal Room State Mutation**: Updating `/rooms/{roomCode}` after `existing().status == 'archived'` -> blocked by terminal state lock.
 12. **Orphaned Room Player Write**: Creating `/rooms/NONEXISTENT/players/{uid}` when parent room does not exist -> blocked by Master Gate `exists()`/`get()` check.
+
+## 3. Titles System Invariants (`/userTitles` & `/userTitles/{userId}/processedMatches`)
+- `/userTitles/{userId}` stores zero PII (`uid`, 3 integer counters, `equippedTitleId`, `highestTier`, `processedMatchCount`, timestamps). `allow list: if false;` prevents bulk scraping.
+- Supports both Google Sign-In and Guest Anonymous Auth (`isSignedIn()`), matching `liveRooms`.
+- Writes are strictly owner-only (`request.auth.uid == userId`).
+- Initial creation must start all counters at `0`, `equippedTitleId: 'none'`, and `highestTier: 'none'`.
+- Equipping a title enforces bronze threshold (`>= 5`) directly in Firestore rules so locked titles can never be equipped.
+- Match recording enforces `+1` maximum increment per title counter per transaction, `processedMatchCount == existing().processedMatchCount + 1`, and exact `highestTier` consistency via `matchesHighestTier(incoming())`.
+- `/userTitles/{userId}/processedMatches/{matchId}` is strictly owner-only (`get` and `list` scoped to `resource.data.uid == request.auth.uid`), create-once (prevents duplicate counting of any `matchId`), delete-disabled, and allows updating only `seenByOwner` monotonically from `false` to `true`.
+

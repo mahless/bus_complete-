@@ -38,9 +38,11 @@ import type {
   AvatarId,
   Category,
   Player,
+  PlayerTitleBadge,
   PublicRoomState,
   RoundEndReason,
   RoundState,
+  TitleUnlockAnnouncement,
 } from '../engine/types.ts';
 import {
   DEFAULT_SCORING_RULES,
@@ -146,6 +148,7 @@ export interface FirestoreRoomCallbacks {
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: ConnectionState) => void;
   onAnswerSyncState?: (syncing: boolean) => void;
+  onTitleUnlocked?: (announcement: TitleUnlockAnnouncement) => void;
 }
 
 function generateRoomCode(): string {
@@ -295,6 +298,7 @@ export class FirestoreRoomClient {
   private pendingDuplicates: Record<string, boolean> = {};
   private pendingVotesRound = -1;
   private voteFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private seenTitleAnnouncementIds = new Set<string>();
 
   constructor(callbacks: FirestoreRoomCallbacks) {
     this.callbacks = callbacks;
@@ -306,6 +310,7 @@ export class FirestoreRoomClient {
     avatarId: AvatarId;
     totalRounds?: number;
     initialUsedLetters?: unknown;
+    initialTitleBadge?: PlayerTitleBadge;
   }): Promise<{ ok: true; room: PublicRoomState } | { ok: false; error: string }> {
     const name = sanitizeName(params.playerName);
     if (!name) return { ok: false, error: 'يرجى إدخال اسمك أولًا.' };
@@ -334,6 +339,7 @@ export class FirestoreRoomClient {
       totalScore: 0,
       joinedAt: now,
       lastSeenAt: now,
+      ...(params.initialTitleBadge ? { titleBadge: params.initialTitleBadge } : {}),
     };
 
     const state: StoredRoomState = {
@@ -342,6 +348,7 @@ export class FirestoreRoomClient {
       hostId: params.uid,
       createdAt: now,
       updatedAt: now,
+      matchNumber: 1,
       usedLetters: sanitizeUsedLetters(params.initialUsedLetters),
       settings: {
         totalRounds,
@@ -353,6 +360,7 @@ export class FirestoreRoomClient {
       currentRound: null,
       completedRounds: [],
       challengeState: createInitialChallengeMatchState(totalRounds),
+      titleAnnouncements: [],
     };
 
     const path = `liveRooms/${code}`;
@@ -388,6 +396,7 @@ export class FirestoreRoomClient {
     code: string;
     playerName: string;
     avatarId: AvatarId;
+    initialTitleBadge?: PlayerTitleBadge;
   }): Promise<{ ok: true; room: PublicRoomState } | { ok: false; error: string }> {
     const name = sanitizeName(params.playerName);
     if (!name) return { ok: false, error: 'يرجى إدخال اسمك أولًا.' };
@@ -425,6 +434,9 @@ export class FirestoreRoomClient {
           existingPlayer.avatarId = params.avatarId;
           existingPlayer.isOnline = true;
           existingPlayer.lastSeenAt = now;
+          if (params.initialTitleBadge) {
+            existingPlayer.titleBadge = params.initialTitleBadge;
+          }
         } else {
           state.players.push({
             id: params.uid,
@@ -436,6 +448,7 @@ export class FirestoreRoomClient {
             totalScore: 0,
             joinedAt: now,
             lastSeenAt: now,
+            ...(params.initialTitleBadge ? { titleBadge: params.initialTitleBadge } : {}),
           });
         }
         state.updatedAt = now;
@@ -613,6 +626,16 @@ export class FirestoreRoomClient {
           this.callbacks.onAnswerSyncState?.(false);
         }
 
+        // Dispatch new title unlock announcements once per eventId
+        if (Array.isArray(state.titleAnnouncements) && state.titleAnnouncements.length > 0) {
+          for (const ann of state.titleAnnouncements) {
+            if (!ann || typeof ann.eventId !== 'string') continue;
+            if (this.seenTitleAnnouncementIds.has(ann.eventId)) continue;
+            this.seenTitleAnnouncementIds.add(ann.eventId);
+            this.callbacks.onTitleUnlocked?.(ann);
+          }
+        }
+
         // Maintain lightweight host-only heartbeat during idle phases so server-enforced host takeover never triggers while host is active
         const shouldHeartbeat =
           state.hostId === uid &&
@@ -646,6 +669,7 @@ export class FirestoreRoomClient {
     this.bufferedRoundNumber = -1;
     this.inFlightFlushRound = -1;
     this.flushAttemptsByRound.clear();
+    this.seenTitleAnnouncementIds.clear();
     this.lastRoomState = null;
     this.callbacks.onAnswerSyncState?.(false);
     this.callbacks.onConnectionChange('disconnected');
@@ -1385,6 +1409,8 @@ export class FirestoreRoomClient {
       state.phase = 'lobby';
       state.currentRound = null;
       state.completedRounds = [];
+      state.matchNumber = (state.matchNumber ?? 1) + 1;
+      state.titleAnnouncements = [];
       const currentUsed = sanitizeUsedLetters(state.usedLetters);
       state.usedLetters =
         currentUsed.length >= PLAYABLE_ARABIC_LETTERS.length
@@ -1398,6 +1424,38 @@ export class FirestoreRoomClient {
         p.totalScore = 0;
         p.isReady = p.id === state.hostId;
       }
+    });
+  }
+
+  public syncMyTitleBadge(
+    badge: PlayerTitleBadge | null,
+    announcements?: TitleUnlockAnnouncement[],
+  ): void {
+    void this.mutateRoom((state, uid) => {
+      let changed = false;
+      const player = state.players.find((p) => p.id === uid);
+      if (player) {
+        const nextBadge = badge ?? undefined;
+        if (JSON.stringify(player.titleBadge ?? null) !== JSON.stringify(nextBadge ?? null)) {
+          player.titleBadge = nextBadge;
+          changed = true;
+        }
+      }
+      if (announcements && announcements.length > 0) {
+        const existing = state.titleAnnouncements ?? [];
+        const existingIds = new Set(existing.map((a) => a.eventId));
+        const merged = [...existing];
+        for (const ann of announcements) {
+          if (!ann || typeof ann.eventId !== 'string' || existingIds.has(ann.eventId)) continue;
+          existingIds.add(ann.eventId);
+          merged.push(ann);
+          changed = true;
+        }
+        if (changed) {
+          state.titleAnnouncements = merged.slice(-10);
+        }
+      }
+      return changed ? undefined : 'NOOP';
     });
   }
 
