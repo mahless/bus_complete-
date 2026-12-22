@@ -39,25 +39,52 @@ function getFirebaseAdminAuth() {
  * Verifies a Firebase ID token without requiring IAM or Admin Firestore access.
  * Returns the verified Firebase Auth UID, or null when missing/invalid.
  */
-export async function verifyFirebaseBearerToken(
-  authHeader: string | undefined,
+export async function verifyFirebaseIdToken(
+  token: string | undefined,
 ): Promise<{ uid: string; isAnonymous: boolean } | null> {
-  if (!authHeader || typeof authHeader !== 'string') return null;
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const token = match?.[1]?.trim();
-  if (!token) return null;
+  const cleaned = token?.trim();
+  if (!cleaned) return null;
 
   try {
-    const decoded = await getFirebaseAdminAuth().verifyIdToken(token);
+    const decoded = await getFirebaseAdminAuth().verifyIdToken(cleaned);
     if (!decoded.uid) return null;
     const provider = decoded.firebase?.sign_in_provider;
     return {
       uid: decoded.uid,
       isAnonymous: provider === 'anonymous',
     };
-  } catch {
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    console.warn('Firebase ID token verification failed:', code ?? 'unknown-error');
     return null;
   }
+}
+
+export async function verifyFirebaseBearerToken(
+  authHeader: string | undefined,
+): Promise<{ uid: string; isAnonymous: boolean } | null> {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  return verifyFirebaseIdToken(token);
+}
+
+/**
+ * Extracts and verifies a Firebase ID token from either `X-Firebase-Id-Token`
+ * (preferred so Cloud Run / proxy layers never intercept `Authorization: Bearer`)
+ * or standard `Authorization: Bearer <token>`.
+ */
+export async function verifyFirebaseRequestAuth(
+  headers: Record<string, string | string[] | undefined>,
+): Promise<{ uid: string; isAnonymous: boolean } | null> {
+  const customHeaderRaw = headers['x-firebase-id-token'];
+  const customToken = Array.isArray(customHeaderRaw) ? customHeaderRaw[0] : customHeaderRaw;
+  if (typeof customToken === 'string' && customToken.trim()) {
+    return verifyFirebaseIdToken(customToken);
+  }
+  const authHeaderRaw = headers.authorization;
+  const authHeader = Array.isArray(authHeaderRaw) ? authHeaderRaw[0] : authHeaderRaw;
+  return verifyFirebaseBearerToken(authHeader);
 }
 
 export class TitlesStore {

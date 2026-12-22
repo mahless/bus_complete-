@@ -811,7 +811,7 @@ export default function App() {
         res.status === 404 ||
         res.status === 405 ||
         res.status >= 500 ||
-        res.error === 'حدث خطأ من الخادم، حاول مجددًا.',
+        res.error.startsWith('حدث خطأ من الخادم'),
     );
 
   const createRoomViaFirestore = async (user: User, trimmedName: string, totalRounds: number) => {
@@ -1069,7 +1069,7 @@ export default function App() {
         if (isBackendUnavailable(result)) {
           let activeUser = cloudUserRef.current;
           const definitelyNoExpress =
-            result.status !== 404 || result.needsRefresh || result.error === 'حدث خطأ من الخادم، حاول مجددًا.';
+            result.status !== 404 || result.needsRefresh || result.error.startsWith('حدث خطأ من الخادم');
           if (!activeUser && definitelyNoExpress) {
             try {
               const guestCred = await signInAsGuest();

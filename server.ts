@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientWSMessage } from './src/engine/types.ts';
 import type { TitleId } from './src/data/titlesConfig.ts';
 import { RoomManager } from './src/server/roomManager.ts';
-import { TitlesStore, verifyFirebaseBearerToken } from './src/server/titlesStore.ts';
+import { TitlesStore, verifyFirebaseRequestAuth } from './src/server/titlesStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,40 +57,55 @@ async function startServer() {
   // ==================== Titles API (Server-Authoritative) ====================
 
   app.get('/api/titles/me', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
-    if (!authUser) {
-      res.status(401).json({ error: 'يجب تسجيل الدخول بحسابك لعرض الألقاب المحفوظة.' });
-      return;
+    try {
+      const authUser = await verifyFirebaseRequestAuth(req.headers);
+      if (!authUser) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول بحسابك لعرض الألقاب المحفوظة.' });
+        return;
+      }
+      res.json(titlesStore.getOwnerPayload(authUser.uid));
+    } catch (error) {
+      console.error('Error in GET /api/titles/me:', error);
+      res.status(500).json({ error: 'تعذر تحميل بيانات الألقاب من الخادم.' });
     }
-    res.json(titlesStore.getOwnerPayload(authUser.uid));
   });
 
   app.post('/api/titles/equip', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
-    if (!authUser) {
-      res.status(401).json({ error: 'يجب تسجيل الدخول لتغيير اللقب.' });
-      return;
+    try {
+      const authUser = await verifyFirebaseRequestAuth(req.headers);
+      if (!authUser) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول لتغيير اللقب.' });
+        return;
+      }
+      const rawTitleId = req.body?.titleId;
+      const titleId: TitleId | null =
+        rawTitleId === null || rawTitleId === undefined || rawTitleId === '' ? null : rawTitleId;
+      const result = titlesStore.equipTitle(authUser.uid, titleId);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      roomManager.refreshTitleBadgeForUid(authUser.uid);
+      res.json({ badge: result.badge, summary: result.summary });
+    } catch (error) {
+      console.error('Error in POST /api/titles/equip:', error);
+      res.status(500).json({ error: 'تعذر تحديث اللقب على الخادم.' });
     }
-    const rawTitleId = req.body?.titleId;
-    const titleId: TitleId | null =
-      rawTitleId === null || rawTitleId === undefined || rawTitleId === '' ? null : rawTitleId;
-    const result = titlesStore.equipTitle(authUser.uid, titleId);
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    roomManager.refreshTitleBadgeForUid(authUser.uid);
-    res.json({ badge: result.badge, summary: result.summary });
   });
 
   app.post('/api/titles/ack-unlock', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
-    if (!authUser) {
-      res.status(401).json({ error: 'غير مصرّح.' });
-      return;
+    try {
+      const authUser = await verifyFirebaseRequestAuth(req.headers);
+      if (!authUser) {
+        res.status(401).json({ error: 'غير مصرّح.' });
+        return;
+      }
+      const eventIds = Array.isArray(req.body?.eventIds) ? req.body.eventIds : [];
+      res.json(titlesStore.acknowledgeUnlocks(authUser.uid, eventIds));
+    } catch (error) {
+      console.error('Error in POST /api/titles/ack-unlock:', error);
+      res.status(500).json({ error: 'تعذر تأكيد الإشعار على الخادم.' });
     }
-    const eventIds = Array.isArray(req.body?.eventIds) ? req.body.eventIds : [];
-    res.json(titlesStore.acknowledgeUnlocks(authUser.uid, eventIds));
   });
 
   app.get('/api/titles/player/:code/:playerId', (req, res) => {
@@ -125,7 +140,7 @@ async function startServer() {
   });
 
   app.post('/api/rooms', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    const authUser = await verifyFirebaseRequestAuth(req.headers);
     const { playerName, avatarId, totalRounds, initialUsedLetters } = req.body ?? {};
     const result = roomManager.createRoom({
       playerName,
@@ -146,7 +161,7 @@ async function startServer() {
   });
 
   app.post('/api/rooms/:code/join', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    const authUser = await verifyFirebaseRequestAuth(req.headers);
     const { playerName, avatarId } = req.body ?? {};
     const result = roomManager.joinRoom({
       code: req.params.code,
@@ -166,7 +181,7 @@ async function startServer() {
   });
 
   app.post('/api/rooms/:code/reconnect', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    const authUser = await verifyFirebaseRequestAuth(req.headers);
     const { playerId, sessionToken } = req.body ?? {};
     if (typeof playerId !== 'string' || typeof sessionToken !== 'string') {
       res.status(400).json({ error: 'بيانات الجلسة غير مكتملة.' });
@@ -186,7 +201,7 @@ async function startServer() {
   });
 
   app.post('/api/rooms/:code/bind-auth', async (req, res) => {
-    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    const authUser = await verifyFirebaseRequestAuth(req.headers);
     if (!authUser) {
       res.status(401).json({ error: 'تعذر التحقق من حساب المستخدم.' });
       return;

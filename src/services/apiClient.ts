@@ -70,10 +70,18 @@ export async function apiJson<T>(
 
       const data = (await res.json()) as T & { error?: string };
       if (!res.ok) {
+        const fallbackError =
+          res.status === 401
+            ? 'انتهت جلسة الدخول أو تعذر التحقق منها، أعد تسجيل الدخول ثم حاول مجددًا.'
+            : res.status === 403
+              ? 'لا تملك صلاحية تنفيذ هذا الطلب حاليًا.'
+              : res.status === 404
+                ? 'تعذر العثور على الخدمة المطلوبة على الخادم.'
+                : `حدث خطأ من الخادم (${res.status})، حاول مجددًا.`;
         return {
           ok: false,
           status: res.status,
-          error: typeof data?.error === 'string' && data.error ? data.error : 'حدث خطأ من الخادم، حاول مجددًا.',
+          error: typeof data?.error === 'string' && data.error ? data.error : fallbackError,
         };
       }
 

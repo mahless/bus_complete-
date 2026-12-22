@@ -8,11 +8,14 @@ import type {
 import type { PublicRoomState } from '../engine/types.ts';
 import { apiJson, type ApiResult } from './apiClient.ts';
 
-export async function getAuthHeader(user: User | null): Promise<Record<string, string>> {
+export async function getAuthHeader(
+  user: User | null,
+  forceRefresh = false,
+): Promise<Record<string, string>> {
   if (!user) return {};
   try {
-    const token = await user.getIdToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    const token = await user.getIdToken(forceRefresh);
+    return token ? { 'X-Firebase-Id-Token': token } : {};
   } catch {
     return {};
   }
@@ -21,12 +24,23 @@ export async function getAuthHeader(user: User | null): Promise<Record<string, s
 export async function fetchMyTitles(
   user: User,
 ): Promise<ApiResult<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>> {
-  const headers = await getAuthHeader(user);
-  return apiJson<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>(
+  let headers = await getAuthHeader(user);
+  let res = await apiJson<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>(
     '/api/titles/me',
     { method: 'GET', headers },
     1,
   );
+  if (!res.ok && res.status === 401) {
+    headers = await getAuthHeader(user, true);
+    if (headers['X-Firebase-Id-Token']) {
+      res = await apiJson<{ summary: PublicTitleSummary; unseenUnlocks: TitleUnlockRecord[] }>(
+        '/api/titles/me',
+        { method: 'GET', headers },
+        0,
+      );
+    }
+  }
+  return res;
 }
 
 export async function fetchPlayerTitles(
@@ -44,8 +58,8 @@ export async function equipMyTitle(
   user: User,
   titleId: TitleId | null,
 ): Promise<ApiResult<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>> {
-  const headers = await getAuthHeader(user);
-  return apiJson<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>(
+  let headers = await getAuthHeader(user);
+  let res = await apiJson<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>(
     '/api/titles/equip',
     {
       method: 'POST',
@@ -54,6 +68,21 @@ export async function equipMyTitle(
     },
     1,
   );
+  if (!res.ok && res.status === 401) {
+    headers = await getAuthHeader(user, true);
+    if (headers['X-Firebase-Id-Token']) {
+      res = await apiJson<{ badge: PublicPlayerTitleBadge; summary: PublicTitleSummary }>(
+        '/api/titles/equip',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ titleId }),
+        },
+        0,
+      );
+    }
+  }
+  return res;
 }
 
 export async function acknowledgeTitleUnlocks(
