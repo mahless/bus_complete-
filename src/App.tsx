@@ -1435,6 +1435,23 @@ export default function App() {
           cur && cur.isOwn ? { ...cur, summary: res.data.summary } : cur,
         );
       } else {
+        if (res.status === 404) {
+          try {
+            const healthRes = await fetch('/api/health', { cache: 'no-store' });
+            if (!healthRes.ok) {
+              setTitlesError(
+                'خدمة الألقاب تحتاج إلى تشغيل خادم اللعبة؛ أنت تتصفح الآن نسخة ثابتة أو قديمة. حدّث الصفحة أو افتح رابط المعاينة المحدّث.',
+              );
+              return;
+            }
+            setTitlesError(
+              'نسخة الخادم الحالية لا تحتوي على خدمة الألقاب بعد. أعد تحميل الصفحة أو أعد نشر التطبيق ثم حاول مجددًا.',
+            );
+            return;
+          } catch {
+            // Fall through to res.error
+          }
+        }
         setTitlesError(res.error);
       }
     } finally {

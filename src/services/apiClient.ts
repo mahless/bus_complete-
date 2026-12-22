@@ -70,6 +70,15 @@ export async function apiJson<T>(
 
       const data = (await res.json()) as T & { error?: string };
       if (!res.ok) {
+        if (typeof data?.error !== 'string' || !data.error) {
+          console.error('[apiJson] Unexpected error payload:', {
+            method: init.method ?? 'GET',
+            url,
+            status: res.status,
+            contentType,
+            bodyKeys: data && typeof data === 'object' ? Object.keys(data) : [],
+          });
+        }
         const fallbackError =
           res.status === 401
             ? 'انتهت جلسة الدخول أو تعذر التحقق منها، أعد تسجيل الدخول ثم حاول مجددًا.'

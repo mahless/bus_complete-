@@ -224,6 +224,14 @@ async function startServer() {
     res.json({ room: result.room });
   });
 
+  // Explicit JSON 404 for unknown /api routes so they never fall through to Vite/SPA HTML
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      error: 'المسار المطلوب غير متوفر على الخادم.',
+      path: req.path,
+    });
+  });
+
   // ==================== Frontend Serving ====================
 
   if (!IS_PRODUCTION) {
