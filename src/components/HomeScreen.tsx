@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
-import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
+import type { AvatarId, PlayerProfile, PlayerTitleBadge, SessionCredentials } from '../engine/types.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
+import { TitleTrophyFrame } from './TrophyBadge.tsx';
 
 const HERO_IMAGE_URL = '/src/assets/images/autobus_hero_illustration_1797455743399.jpg';
 
@@ -20,6 +21,8 @@ interface HomeScreenProps {
   errorNeedsSignIn?: boolean;
   onSignInAndContinue?: () => void;
   onClearError: () => void;
+  titleBadge?: PlayerTitleBadge | null;
+  onOpenTitles?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -37,6 +40,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   errorNeedsSignIn = false,
   onSignInAndContinue,
   onClearError,
+  titleBadge = null,
+  onOpenTitles,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
@@ -134,7 +139,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div
               role="tablist"
               aria-label="اختيار الدخول للغرفة"
-              className="mt-6 grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100 border border-slate-200"
+              className="mt-6 grid grid-cols-2 gap-3"
             >
               <button
                 type="button"
@@ -144,10 +149,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   setMode('create');
                   onClearError();
                 }}
-                className={`min-h-[44px] px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[46px] px-2 sm:px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap cursor-pointer ${
                   mode === 'create'
-                    ? 'bg-white text-[#0F1D36] shadow-sm border border-[#0F1D36]/15'
-                    : 'text-slate-600 hover:text-[#0F1D36]'
+                    ? 'bg-white text-[#1D4ED8] border border-[#1D4ED8]/45 shadow-[0_0_22px_rgba(37,99,235,0.35),0_4px_14px_rgba(29,78,216,0.2)]'
+                    : 'bg-white text-slate-600 border border-slate-200 shadow-sm hover:text-[#0F1D36] hover:border-slate-300'
                 }`}
               >
                 <PlusCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -161,10 +166,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   setMode('join');
                   onClearError();
                 }}
-                className={`min-h-[44px] px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[46px] px-2 sm:px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap cursor-pointer ${
                   mode === 'join'
-                    ? 'bg-white text-[#0F1D36] shadow-sm border border-[#0F1D36]/15'
-                    : 'text-slate-600 hover:text-[#0F1D36]'
+                    ? 'bg-white text-[#1D4ED8] border border-[#1D4ED8]/45 shadow-[0_0_22px_rgba(37,99,235,0.35),0_4px_14px_rgba(29,78,216,0.2)]'
+                    : 'bg-white text-slate-600 border border-slate-200 shadow-sm hover:text-[#0F1D36] hover:border-slate-300'
                 }`}
               >
                 <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -199,15 +204,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </button>
 
                   {isNameConfirmed ? (
-                    <button
-                      type="button"
-                      onClick={handleEditName}
-                      aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
-                      title="اضغط لتعديل الاسم"
-                      className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
-                    >
-                      <span className="truncate">{profile.name.trim()}</span>
-                    </button>
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={handleEditName}
+                        aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
+                        title="اضغط لتعديل الاسم"
+                        className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
+                      >
+                        <span className="truncate">{profile.name.trim()}</span>
+                      </button>
+                      {onOpenTitles && (
+                        <TitleTrophyFrame
+                          badge={titleBadge}
+                          playerName={profile.name.trim()}
+                          onClick={onOpenTitles}
+                        />
+                      )}
+                    </div>
                   ) : (
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <input

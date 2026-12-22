@@ -18,6 +18,7 @@ import { loadRoundDrafts } from '../services/sessionStorage.ts';
 import { soundFx } from '../services/soundFx.ts';
 import { PlayerAvatar } from './Avatars.tsx';
 import { HostClaimBanner } from './HostClaimBanner.tsx';
+import { TrophyBadge } from './TrophyBadge.tsx';
 
 interface ReviewScreenProps {
   room: PublicRoomState;
@@ -30,6 +31,7 @@ interface ReviewScreenProps {
   onSetDuplicate?: (answerKey: string, isDuplicate: boolean) => void;
   onClaimHost: () => void;
   onFinalizeVoting: () => Promise<boolean> | void;
+  onOpenPlayerTitles?: (playerId: string, playerName: string) => void;
 }
 
 export const ReviewScreen: React.FC<ReviewScreenProps> = ({
@@ -42,6 +44,7 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   onSetDuplicate,
   onClaimHost,
   onFinalizeVoting,
+  onOpenPlayerTitles,
 }) => {
   const round = room.currentRound;
   const isHost = room.hostId === currentPlayerId;
@@ -408,6 +411,18 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                             <span className="font-bold text-[#0F1D36]">
                               {owner?.name ?? 'لاعب'}
                             </span>
+                            {owner && (
+                              <TrophyBadge
+                                badge={owner.titleBadge}
+                                playerName={owner.name}
+                                onClick={
+                                  onOpenPlayerTitles
+                                    ? () => onOpenPlayerTitles(owner.id, owner.name)
+                                    : undefined
+                                }
+                                size="xs"
+                              />
+                            )}
                             {isOwnAnswer && (
                               <>
                                 <span aria-hidden="true">·</span>

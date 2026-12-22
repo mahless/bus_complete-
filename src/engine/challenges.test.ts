@@ -33,7 +33,7 @@ function startsWithTargetLetterFlexible(answer: string, targetLetter: string): b
   if (trimmed.startsWith('ال') && trimmed.length > 3) {
     if (doesAnswerStartWithLetter(trimmed.slice(2), targetLetter)) return true;
   }
-  const prefixes = ['نهر ', 'سلطنة ', 'جمهورية ', 'نبات ', 'سورة ', 'دولة '];
+  const prefixes = ['نهر ', 'سورة ', 'بحيرة ', 'بحر ', 'جبال ', 'جبل ', 'مضيق ', 'شبه جزيرة ', 'صحراء ', 'خليج ', 'شلالات ', 'غزوة ', 'معركة ', 'موقعة ', 'صلح ', 'غار ', 'بيعة ', 'قانون ', 'مبدأ ', 'حزام ', 'ثابت ', 'جهاز ', 'خلايا ', 'درجة ', 'دورة ', 'وحدة ', 'فيتامين ', 'موجات ', 'الإمام '];
   for (const prefix of prefixes) {
     if (trimmed.startsWith(prefix)) {
       const rest = trimmed.slice(prefix.length).trim();
@@ -61,17 +61,18 @@ function createMockSocket(): { ws: WebSocket; sent: unknown[] } {
   return { ws, sent };
 }
 
-test('Question bank contains 300 verified unique Arabic questions (100 per domain)', () => {
-  assert.equal(GEOGRAPHY_QUESTIONS.length, 100);
-  assert.equal(SCIENCE_QUESTIONS.length, 100);
-  assert.equal(ISLAMIC_QUESTIONS.length, 100);
-  assert.equal(QUESTION_BANK.length, 300);
+test('Question bank contains 540 verified unique Arabic questions (180 per domain)', () => {
+  assert.equal(GEOGRAPHY_QUESTIONS.length, 180);
+  assert.equal(SCIENCE_QUESTIONS.length, 180);
+  assert.equal(ISLAMIC_QUESTIONS.length, 180);
+  assert.equal(QUESTION_BANK.length, 540);
 
   const ids = new Set<string>();
   const normalizedPrompts = new Set<string>();
   const validCategories = new Set(['geography', 'science', 'islamic']);
   const validTypes = new Set(['open_letter', 'multiple_choice', 'direct_answer', 'recall_example']);
   const validDiffs = new Set(['easy', 'medium', 'hard']);
+  const forbiddenPrefixHacks = ['سلطنة عمان', 'جمهورية التشيك'];
 
   for (const catQuestions of [GEOGRAPHY_QUESTIONS, SCIENCE_QUESTIONS, ISLAMIC_QUESTIONS]) {
     const typeCounts: Record<string, number> = {};
@@ -99,7 +100,17 @@ test('Question bank contains 300 verified unique Arabic questions (100 per domai
       } else if (q.type === 'open_letter') {
         assert.ok(q.targetLetter && q.targetLetter.trim().length >= 1, `Missing targetLetter on ${q.id}`);
         assert.ok(Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length >= 1, `Missing acceptedAnswers on ${q.id}`);
+        assert.equal(
+          q.acceptedAnswers.some((a) => normalizeArabicAnswer(a) === normalizeArabicAnswer(q.correctAnswer)),
+          true,
+          `correctAnswer "${q.correctAnswer}" missing from acceptedAnswers on ${q.id}`,
+        );
         for (const ans of q.acceptedAnswers) {
+          assert.equal(
+            forbiddenPrefixHacks.includes(ans.trim()),
+            false,
+            `open_letter answer "${ans}" relies on a forbidden prefix hack on ${q.id}`,
+          );
           assert.equal(
             startsWithTargetLetterFlexible(ans, q.targetLetter),
             true,
@@ -111,31 +122,51 @@ test('Question bank contains 300 verified unique Arabic questions (100 per domai
           Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length >= 1,
           `Missing acceptedAnswers on ${q.id}`,
         );
+        assert.equal(
+          q.acceptedAnswers.some((a) => normalizeArabicAnswer(a) === normalizeArabicAnswer(q.correctAnswer)),
+          true,
+          `correctAnswer "${q.correctAnswer}" missing from acceptedAnswers on ${q.id}`,
+        );
       }
     }
 
-    assert.equal(typeCounts.multiple_choice, 35);
-    assert.equal(typeCounts.direct_answer, 30);
-    assert.equal(typeCounts.open_letter, 20);
-    assert.equal(typeCounts.recall_example, 15);
+    assert.equal(typeCounts.multiple_choice, 65);
+    assert.equal(typeCounts.direct_answer, 55);
+    assert.equal(typeCounts.open_letter, 35);
+    assert.equal(typeCounts.recall_example, 25);
   }
 });
 
-test('Challenge counts and secret schedules match spec for 3, 4, 5, 6+ rounds', () => {
+test('Challenge schedule strictly alternates every other round (1, 3, 5, ...) regardless of total rounds', () => {
   assert.equal(getChallengeCountForRounds(1), 0);
-  assert.equal(getChallengeCountForRounds(2), 0);
+  assert.equal(getChallengeCountForRounds(2), 1);
   assert.equal(getChallengeCountForRounds(3), 1);
   assert.equal(getChallengeCountForRounds(4), 2);
   assert.equal(getChallengeCountForRounds(5), 2);
   assert.equal(getChallengeCountForRounds(6), 3);
-  assert.equal(getChallengeCountForRounds(10), 3);
+  assert.equal(getChallengeCountForRounds(7), 3);
+  assert.equal(getChallengeCountForRounds(8), 4);
+  assert.equal(getChallengeCountForRounds(10), 5);
 
-  for (const totalRounds of [3, 4, 5, 6, 8]) {
+  assert.deepEqual(generateChallengeSchedule(1), []);
+  assert.deepEqual(generateChallengeSchedule(2), [1]);
+  assert.deepEqual(generateChallengeSchedule(3), [1]);
+  assert.deepEqual(generateChallengeSchedule(4), [1, 3]);
+  assert.deepEqual(generateChallengeSchedule(5), [1, 3]);
+  assert.deepEqual(generateChallengeSchedule(6), [1, 3, 5]);
+  assert.deepEqual(generateChallengeSchedule(7), [1, 3, 5]);
+  assert.deepEqual(generateChallengeSchedule(8), [1, 3, 5, 7]);
+  assert.deepEqual(generateChallengeSchedule(10), [1, 3, 5, 7, 9]);
+
+  for (const totalRounds of [2, 3, 4, 5, 6, 7, 8, 10]) {
     const schedule = generateChallengeSchedule(totalRounds);
     assert.equal(schedule.length, getChallengeCountForRounds(totalRounds));
-    assert.equal(new Set(schedule).size, schedule.length);
-    for (const afterRound of schedule) {
-      assert.ok(afterRound >= 1 && afterRound < totalRounds);
+    for (let i = 0; i < schedule.length; i++) {
+      assert.equal(schedule[i] % 2, 1, `Expected odd round number for ${totalRounds} rounds`);
+      assert.ok(schedule[i] >= 1 && schedule[i] < totalRounds);
+      if (i > 0) {
+        assert.equal(schedule[i] - schedule[i - 1], 2, 'Challenges must alternate (skip one round between)');
+      }
     }
   }
 });
@@ -166,12 +197,12 @@ test('Question picker avoids repeating IDs and maximizes type/category variety',
 });
 
 test('evaluateChallengeAnswerHint detects exact, close, and mismatch leniently', () => {
-  const q = QUESTION_BANK.find((x) => x.id === 'geo_037')!; // القاهرة
-  assert.equal(evaluateChallengeAnswerHint(q, 'القاهرة'), 'exact');
-  assert.equal(evaluateChallengeAnswerHint(q, 'قاهره'), 'exact');
-  assert.equal(evaluateChallengeAnswerHint(q, 'الإسكندرية'), 'mismatch');
+  const q = QUESTION_BANK.find((x) => x.id === 'geo_056')!; // أنقرة
+  assert.equal(evaluateChallengeAnswerHint(q, 'أنقرة'), 'exact');
+  assert.equal(evaluateChallengeAnswerHint(q, 'انقره'), 'exact');
+  assert.equal(evaluateChallengeAnswerHint(q, 'إسطنبول'), 'mismatch');
 
-  const q2 = QUESTION_BANK.find((x) => x.id === 'isl_036')!; // 114
+  const q2 = QUESTION_BANK.find((x) => x.id === 'isl_056')!; // 114
   assert.equal(evaluateChallengeAnswerHint(q2, '١١٤'), 'exact');
   assert.equal(evaluateChallengeAnswerHint(q2, '114 سورة'), 'exact');
   assert.equal(evaluateChallengeAnswerHint(q2, '200'), 'mismatch');
@@ -284,12 +315,13 @@ test('Challenge engine orders close submissions, transfers priority on rejection
   assert.equal(shouldTriggerChallengeAfterRound(state, 2, 4), false);
 });
 
-test('RoomManager runs full 3, 4, 5, and 6-round matches with exact challenge counts, sync, and zero question repeats', () => {
+test('RoomManager runs full 3, 4, 5, 6, and 8-round matches with alternating challenges (R1 yes, R2 no, R3 yes, ...), sync, and zero question repeats', () => {
   const testCases = [
-    { totalRounds: 3, expectedChallenges: 1 },
-    { totalRounds: 4, expectedChallenges: 2 },
-    { totalRounds: 5, expectedChallenges: 2 },
-    { totalRounds: 6, expectedChallenges: 3 },
+    { totalRounds: 3, expectedAfterRounds: [1] },
+    { totalRounds: 4, expectedAfterRounds: [1, 3] },
+    { totalRounds: 5, expectedAfterRounds: [1, 3] },
+    { totalRounds: 6, expectedAfterRounds: [1, 3, 5] },
+    { totalRounds: 8, expectedAfterRounds: [1, 3, 5, 7] },
   ];
 
   for (const tc of testCases) {
@@ -316,7 +348,7 @@ test('RoomManager runs full 3, 4, 5, and 6-round matches with exact challenge co
     manager.subscribeSocket(guestSock.ws, created.room.code, joined.playerId, joined.sessionToken);
 
     const seenQuestionIds = new Set<string>();
-    let triggeredCount = 0;
+    const triggeredAfterRounds: number[] = [];
 
     for (let r = 1; r <= tc.totalRounds; r++) {
       manager.handleStartRound(hostSock.ws);
@@ -335,7 +367,7 @@ test('RoomManager runs full 3, 4, 5, and 6-round matches with exact challenge co
 
       const active = snapshot.room.challengeState?.activeChallenge;
       if (active) {
-        triggeredCount += 1;
+        triggeredAfterRounds.push(r);
         assert.equal(seenQuestionIds.has(active.question.id), false);
         seenQuestionIds.add(active.question.id);
 
@@ -368,18 +400,19 @@ test('RoomManager runs full 3, 4, 5, and 6-round matches with exact challenge co
       }
     }
 
-    assert.equal(triggeredCount, tc.expectedChallenges, `Expected ${tc.expectedChallenges} challenges for ${tc.totalRounds} rounds`);
+    assert.deepEqual(triggeredAfterRounds, tc.expectedAfterRounds, `Expected alternating challenges ${JSON.stringify(tc.expectedAfterRounds)} for ${tc.totalRounds} rounds`);
   }
 });
 
-test('ensureChallengeStateForMatch repairs mid-match legacy rooms and stale schedules without double-scheduling', () => {
-  // Legacy 3-round room with NO challengeState when Round 2 finishes -> MUST schedule after Round 2
-  const r2of3 = ensureChallengeStateForMatch(undefined, 3, 2);
-  assert.deepEqual(r2of3.scheduledAfterRounds, [2]);
-  assert.equal(shouldTriggerChallengeAfterRound(r2of3, 2, 3), true);
+test('ensureChallengeStateForMatch enforces alternating schedule (1, 3, 5, ...) even on legacy rooms and preserves triggered history', () => {
+  // Legacy 3-round room with NO challengeState -> schedule is strictly [1] (Round 1 yes, Round 2 no)
+  const r3 = ensureChallengeStateForMatch(undefined, 3, 1);
+  assert.deepEqual(r3.scheduledAfterRounds, [1]);
+  assert.equal(shouldTriggerChallengeAfterRound(r3, 1, 3), true);
+  assert.equal(shouldTriggerChallengeAfterRound(r3, 2, 3), false);
 
-  // Legacy 5-round room with stale schedule pointing only to past rounds [1, 2] when finishing Round 3 -> tops up [3, 4]
-  const stale5 = ensureChallengeStateForMatch(
+  // Legacy 5-round room with old random schedule [1, 2] -> aligned strictly to [1, 3]
+  const legacy5 = ensureChallengeStateForMatch(
     {
       totalChallenges: 2,
       scheduledAfterRounds: [1, 2],
@@ -392,15 +425,16 @@ test('ensureChallengeStateForMatch repairs mid-match legacy rooms and stale sche
     5,
     3,
   );
-  assert.equal(shouldTriggerChallengeAfterRound(stale5, 3, 5), true);
-  assert.equal(stale5.scheduledAfterRounds.includes(3), true);
-  assert.equal(stale5.scheduledAfterRounds.includes(4), true);
+  assert.deepEqual(legacy5.scheduledAfterRounds, [1, 3]);
+  assert.equal(shouldTriggerChallengeAfterRound(legacy5, 2, 5), false);
+  assert.equal(shouldTriggerChallengeAfterRound(legacy5, 3, 5), true);
+  assert.equal(shouldTriggerChallengeAfterRound(legacy5, 4, 5), false);
 
-  // Partial JSON state with activeChallenge undefined (missing property) MUST still trigger
+  // Partial JSON state with activeChallenge undefined (missing property) MUST still trigger on odd round
   const partialState = JSON.parse(
     JSON.stringify({
       totalChallenges: 1,
-      scheduledAfterRounds: [2],
+      scheduledAfterRounds: [1],
       triggeredAfterRounds: [],
       usedQuestionIds: [],
       recentTypes: [],
@@ -408,36 +442,20 @@ test('ensureChallengeStateForMatch repairs mid-match legacy rooms and stale sche
       history: [],
     }),
   );
-  assert.equal(shouldTriggerChallengeAfterRound(partialState, 2, 3), true);
+  assert.equal(shouldTriggerChallengeAfterRound(partialState, 1, 3), true);
   const triggered = triggerSurpriseChallengeInPlace({
     challengeState: partialState,
-    afterRoundNumber: 2,
+    afterRoundNumber: 1,
     nowMs: 5000,
   });
   assert.ok(triggered);
-  assert.equal(triggered.afterRoundNumber, 2);
+  assert.equal(triggered.afterRoundNumber, 1);
 
-  // Valid existing schedule MUST be preserved verbatim (never adds extra challenges)
-  const validExisting = {
-    totalChallenges: 1,
-    scheduledAfterRounds: [2],
-    triggeredAfterRounds: [],
-    usedQuestionIds: [],
-    recentTypes: [],
-    recentCategories: [],
-    activeChallenge: null,
-    history: [],
-  };
-  const checked = ensureChallengeStateForMatch(validExisting, 3, 1);
-  assert.deepEqual(checked.scheduledAfterRounds, [2]);
-  assert.equal(shouldTriggerChallengeAfterRound(checked, 1, 3), false);
-  assert.equal(shouldTriggerChallengeAfterRound(checked, 2, 3), true);
-
-  // Already-triggered challenge counts toward total so no extra challenge is injected
+  // Already-triggered odd round never repeats and even round stays skipped
   const afterTriggered = ensureChallengeStateForMatch(
     {
-      totalChallenges: 1,
-      scheduledAfterRounds: [1],
+      totalChallenges: 2,
+      scheduledAfterRounds: [1, 3],
       triggeredAfterRounds: [1],
       usedQuestionIds: ['geo_001'],
       recentTypes: ['direct_answer'],
@@ -445,10 +463,12 @@ test('ensureChallengeStateForMatch repairs mid-match legacy rooms and stale sche
       activeChallenge: null,
       history: [],
     },
-    3,
+    4,
     2,
   );
-  assert.deepEqual(afterTriggered.scheduledAfterRounds, [1]);
-  assert.equal(shouldTriggerChallengeAfterRound(afterTriggered, 2, 3), false);
+  assert.deepEqual(afterTriggered.scheduledAfterRounds, [1, 3]);
+  assert.equal(shouldTriggerChallengeAfterRound(afterTriggered, 1, 4), false);
+  assert.equal(shouldTriggerChallengeAfterRound(afterTriggered, 2, 4), false);
+  assert.equal(shouldTriggerChallengeAfterRound(afterTriggered, 3, 4), true);
 });
 

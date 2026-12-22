@@ -171,6 +171,8 @@ export function scoreRound(params: {
     roundNumber: round.roundNumber,
     letter: round.letter,
     scoredAt,
+    endedByPlayerId: round.endedByPlayerId,
+    endReason: round.endReason,
     evaluatedAnswers,
     playerSummaries,
   };

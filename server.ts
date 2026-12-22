@@ -5,7 +5,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientWSMessage } from './src/engine/types.ts';
+import type { TitleId } from './src/data/titlesConfig.ts';
 import { RoomManager } from './src/server/roomManager.ts';
+import { TitlesStore, verifyFirebaseBearerToken } from './src/server/titlesStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +20,8 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '100kb' }));
 
-  const roomManager = new RoomManager();
+  const titlesStore = new TitlesStore({ persistEnabled: true });
+  const roomManager = new RoomManager({ titlesStore });
 
   // Never allow proxies or PWA service workers to cache dynamic API responses
   app.use('/api', (_req, res, next) => {
@@ -51,6 +54,54 @@ async function startServer() {
     res.json({ version: 'dev', builtAt: new Date().toISOString() });
   });
 
+  // ==================== Titles API (Server-Authoritative) ====================
+
+  app.get('/api/titles/me', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    if (!authUser) {
+      res.status(401).json({ error: 'يجب تسجيل الدخول بحسابك لعرض الألقاب المحفوظة.' });
+      return;
+    }
+    res.json(titlesStore.getOwnerPayload(authUser.uid));
+  });
+
+  app.post('/api/titles/equip', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    if (!authUser) {
+      res.status(401).json({ error: 'يجب تسجيل الدخول لتغيير اللقب.' });
+      return;
+    }
+    const rawTitleId = req.body?.titleId;
+    const titleId: TitleId | null =
+      rawTitleId === null || rawTitleId === undefined || rawTitleId === '' ? null : rawTitleId;
+    const result = titlesStore.equipTitle(authUser.uid, titleId);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    roomManager.refreshTitleBadgeForUid(authUser.uid);
+    res.json({ badge: result.badge, summary: result.summary });
+  });
+
+  app.post('/api/titles/ack-unlock', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    if (!authUser) {
+      res.status(401).json({ error: 'غير مصرّح.' });
+      return;
+    }
+    const eventIds = Array.isArray(req.body?.eventIds) ? req.body.eventIds : [];
+    res.json(titlesStore.acknowledgeUnlocks(authUser.uid, eventIds));
+  });
+
+  app.get('/api/titles/player/:code/:playerId', (req, res) => {
+    const summary = roomManager.getPlayerPublicTitles(req.params.code, req.params.playerId);
+    if (!summary) {
+      res.status(404).json({ error: 'تعذر العثور على بيانات ألقاب هذا اللاعب.' });
+      return;
+    }
+    res.json({ summary });
+  });
+
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: roomManager.listActiveRooms() });
   });
@@ -73,13 +124,15 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/rooms', (req, res) => {
+  app.post('/api/rooms', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
     const { playerName, avatarId, totalRounds, initialUsedLetters } = req.body ?? {};
     const result = roomManager.createRoom({
       playerName,
       avatarId,
       totalRounds,
       initialUsedLetters,
+      verifiedUid: authUser?.uid,
     });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
@@ -92,12 +145,14 @@ async function startServer() {
     });
   });
 
-  app.post('/api/rooms/:code/join', (req, res) => {
+  app.post('/api/rooms/:code/join', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
     const { playerName, avatarId } = req.body ?? {};
     const result = roomManager.joinRoom({
       code: req.params.code,
       playerName,
       avatarId,
+      verifiedUid: authUser?.uid,
     });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
@@ -110,7 +165,8 @@ async function startServer() {
     });
   });
 
-  app.post('/api/rooms/:code/reconnect', (req, res) => {
+  app.post('/api/rooms/:code/reconnect', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
     const { playerId, sessionToken } = req.body ?? {};
     if (typeof playerId !== 'string' || typeof sessionToken !== 'string') {
       res.status(400).json({ error: 'بيانات الجلسة غير مكتملة.' });
@@ -120,6 +176,31 @@ async function startServer() {
       code: req.params.code,
       playerId,
       sessionToken,
+      verifiedUid: authUser?.uid,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ room: result.room });
+  });
+
+  app.post('/api/rooms/:code/bind-auth', async (req, res) => {
+    const authUser = await verifyFirebaseBearerToken(req.headers.authorization);
+    if (!authUser) {
+      res.status(401).json({ error: 'تعذر التحقق من حساب المستخدم.' });
+      return;
+    }
+    const { playerId, sessionToken } = req.body ?? {};
+    if (typeof playerId !== 'string' || typeof sessionToken !== 'string') {
+      res.status(400).json({ error: 'بيانات الجلسة غير مكتملة.' });
+      return;
+    }
+    const result = roomManager.bindVerifiedUid({
+      code: req.params.code,
+      playerId,
+      sessionToken,
+      verifiedUid: authUser.uid,
     });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });

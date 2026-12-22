@@ -24,6 +24,13 @@ export interface Category {
   isDefault: boolean;
 }
 
+export interface PlayerTitleBadge {
+  highestTier: 'none' | 'bronze' | 'silver' | 'gold';
+  equippedTitleId: 'fast' | 'knowledge' | 'bluffer' | null;
+  equippedTitleName: string | null;
+  equippedTitleTier: 'bronze' | 'silver' | 'gold' | null;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -34,6 +41,7 @@ export interface Player {
   totalScore: number;
   joinedAt: number;
   lastSeenAt: number;
+  titleBadge?: PlayerTitleBadge;
 }
 
 export interface ScoringRules {
@@ -90,6 +98,8 @@ export interface RoundScoreResult {
   roundNumber: number;
   letter: string;
   scoredAt: number;
+  endedByPlayerId?: string | null;
+  endReason?: RoundEndReason | null;
   evaluatedAnswers: Record<string, EvaluatedAnswer>;
   playerSummaries: RoundPlayerSummary[];
 }
@@ -244,9 +254,22 @@ export type ClientWSMessage =
   | { type: 'challenge:close_no_winner' }
   | { type: 'challenge:dismiss' };
 
+export interface TitleUnlockAnnouncement {
+  eventId: string;
+  playerId: string;
+  playerName: string;
+  titleId: 'fast' | 'knowledge' | 'bluffer';
+  titleName: string;
+  newTier: 'bronze' | 'silver' | 'gold';
+  tierAdjective: string;
+  message: string;
+  unlockedAt: number;
+}
+
 export type ServerWSMessage =
   | { type: 'room:state'; room: PublicRoomState }
   | { type: 'round:locked'; endedByPlayerId: string | null; endedByName: string | null; reason: RoundEndReason }
+  | { type: 'title:unlocked'; announcement: TitleUnlockAnnouncement }
   | { type: 'pong'; clientTime: number; serverNow: number }
   | { type: 'room:left' }
   | { type: 'error'; code: string; message: string };

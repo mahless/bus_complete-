@@ -22,43 +22,33 @@ import type {
 export const CHALLENGE_POINTS = 20;
 
 /**
- * Returns the exact number of surprise challenges scheduled for a match:
- * - < 3 rounds: 0
- * - 3 rounds: 1
- * - 4–5 rounds: 2
- * - 6+ rounds: 3
+ * Returns the exact number of surprise challenges for a match under the alternating rule
+ * (after Round 1 -> YES, Round 2 -> NO, Round 3 -> YES, Round 4 -> NO, ...):
+ * - < 2 rounds: 0
+ * - 2–3 rounds: 1 (after round 1)
+ * - 4–5 rounds: 2 (after rounds 1, 3)
+ * - 6–7 rounds: 3 (after rounds 1, 3, 5)
+ * - N rounds: Math.floor(N / 2)
  */
 export function getChallengeCountForRounds(totalRounds: number): number {
-  if (!Number.isFinite(totalRounds) || totalRounds < 3) return 0;
-  if (totalRounds === 3) return 1;
-  if (totalRounds <= 5) return 2;
-  return 3;
+  if (!Number.isFinite(totalRounds) || totalRounds < 2) return 0;
+  return Math.floor(totalRounds / 2);
 }
 
 /**
- * Secretly selects distinct round boundaries (after round 1 .. totalRounds - 1)
- * where surprise challenges will trigger between rounds.
+ * Generates an alternating challenge schedule across the match regardless of total rounds:
+ * challenge after every odd round strictly before the final round (1, 3, 5, ...).
  */
 export function generateChallengeSchedule(
   totalRounds: number,
-  randomFn?: () => number,
+  _randomFn?: () => number,
 ): number[] {
-  const count = getChallengeCountForRounds(totalRounds);
-  if (count === 0) return [];
-
-  const availableGaps: number[] = [];
-  for (let roundNum = 1; roundNum < totalRounds; roundNum++) {
-    availableGaps.push(roundNum);
+  if (!Number.isFinite(totalRounds) || totalRounds < 2) return [];
+  const schedule: number[] = [];
+  for (let roundNum = 1; roundNum < totalRounds; roundNum += 2) {
+    schedule.push(roundNum);
   }
-
-  const picked: number[] = [];
-  while (picked.length < count && availableGaps.length > 0) {
-    const idx = getSecureRandomInt(availableGaps.length, randomFn);
-    const [gap] = availableGaps.splice(idx, 1);
-    picked.push(gap);
-  }
-
-  return picked.sort((a, b) => a - b);
+  return schedule;
 }
 
 /**
@@ -90,19 +80,18 @@ export function createInitialChallengeMatchState(
 }
 
 /**
- * Ensures a match's challengeState is structurally valid and never silently misses challenges
- * when an existing/legacy room resumes mid-match (without `challengeState`, with missing keys,
- * or with a stale schedule pointing only to rounds that have already passed).
- * Preserves valid existing secret schedules unchanged.
+ * Ensures a match's challengeState is structurally valid and always uses the
+ * alternating round schedule (1, 3, 5, ... strictly before the final round).
+ * Preserves already-triggered rounds, used questions, activeChallenge, and history.
  */
 export function ensureChallengeStateForMatch(
   existing: Partial<ChallengeMatchState> | null | undefined,
   totalRounds: number,
-  currentCompletedRoundNumber: number,
+  _currentCompletedRoundNumber: number,
   bank: readonly ChallengeQuestion[] = QUESTION_BANK,
-  randomFn?: () => number,
+  _randomFn?: () => number,
 ): ChallengeMatchState {
-  const targetCount = getChallengeCountForRounds(totalRounds);
+  const scheduledAfterRounds = generateChallengeSchedule(totalRounds);
   const validBankIds = new Set(bank.map((q) => q.id));
 
   const triggeredAfterRounds = Array.isArray(existing?.triggeredAfterRounds)
@@ -115,43 +104,6 @@ export function ensureChallengeStateForMatch(
       ).sort((a, b) => a - b)
     : [];
 
-  const rawScheduled = Array.isArray(existing?.scheduledAfterRounds)
-    ? Array.from(
-        new Set(
-          existing.scheduledAfterRounds.filter(
-            (n): n is number => Number.isInteger(n) && n >= 1 && n < totalRounds,
-          ),
-        ),
-      ).sort((a, b) => a - b)
-    : [];
-
-  const triggeredSet = new Set(triggeredAfterRounds);
-  const upcomingScheduled = rawScheduled.filter(
-    (n) => n >= currentCompletedRoundNumber && !triggeredSet.has(n),
-  );
-
-  const scheduledAfterRounds = [...rawScheduled];
-  const deficit = targetCount - (triggeredAfterRounds.length + upcomingScheduled.length);
-
-  if (deficit > 0 && currentCompletedRoundNumber < totalRounds) {
-    const scheduledSet = new Set(scheduledAfterRounds);
-    const remainingGaps: number[] = [];
-    for (let r = Math.max(1, currentCompletedRoundNumber); r < totalRounds; r++) {
-      if (!scheduledSet.has(r) && !triggeredSet.has(r)) {
-        remainingGaps.push(r);
-      }
-    }
-
-    let needed = deficit;
-    while (needed > 0 && remainingGaps.length > 0) {
-      const idx = getSecureRandomInt(remainingGaps.length, randomFn);
-      const [gap] = remainingGaps.splice(idx, 1);
-      scheduledAfterRounds.push(gap);
-      needed -= 1;
-    }
-    scheduledAfterRounds.sort((a, b) => a - b);
-  }
-
   const usedQuestionIds = Array.isArray(existing?.usedQuestionIds)
     ? existing.usedQuestionIds.filter((id): id is string => typeof id === 'string' && validBankIds.has(id))
     : [];
@@ -162,7 +114,7 @@ export function ensureChallengeStateForMatch(
   const history = Array.isArray(existing?.history) ? [...existing.history] : [];
 
   return {
-    totalChallenges: targetCount,
+    totalChallenges: scheduledAfterRounds.length,
     scheduledAfterRounds,
     triggeredAfterRounds,
     usedQuestionIds,

@@ -15,6 +15,7 @@ import type { PublicRoomState } from '../engine/types.ts';
 import { makeAnswerKey } from '../engine/voting.ts';
 import { PlayerAvatar } from './Avatars.tsx';
 import { HostClaimBanner } from './HostClaimBanner.tsx';
+import { TrophyBadge } from './TrophyBadge.tsx';
 
 interface ResultsScreenProps {
   room: PublicRoomState;
@@ -24,6 +25,7 @@ interface ResultsScreenProps {
   onPlayAgain: () => void;
   onClaimHost: () => void;
   onLeaveRoom: () => void;
+  onOpenPlayerTitles?: (playerId: string, playerName: string) => void;
 }
 
 export const ResultsScreen: React.FC<ResultsScreenProps> = ({
@@ -34,6 +36,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   onPlayAgain,
   onClaimHost,
   onLeaveRoom,
+  onOpenPlayerTitles,
 }) => {
   const isHost = room.hostId === currentPlayerId;
   const isFinished = room.phase === 'finished';
@@ -162,8 +165,19 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                   </span>
                   <PlayerAvatar avatarId={player.avatarId} size={42} />
                   <div className="min-w-0">
-                    <p className="font-bold text-sm sm:text-base text-[#0F1D36] truncate flex items-center gap-1.5">
+                    <p className="font-bold text-sm sm:text-base text-[#0F1D36] truncate flex items-center gap-1.5 flex-wrap">
                       <span>{player.name}</span>
+                      <TrophyBadge
+                        badge={player.titleBadge}
+                        playerName={player.name}
+                        onClick={
+                          onOpenPlayerTitles
+                            ? () => onOpenPlayerTitles(player.id, player.name)
+                            : undefined
+                        }
+                        showEquippedTitle
+                        size="xs"
+                      />
                       {idx === 0 && <Award className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />}
                       {isMe && <span className="text-xs font-bold text-[#1D4ED8]">(أنت)</span>}
                     </p>

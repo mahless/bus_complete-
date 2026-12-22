@@ -27,7 +27,7 @@ export interface ChallengeQuestion {
   category: QuestionCategoryId;
   /** Gameplay interaction style */
   type: QuestionType;
-  /** Clear Arabic prompt appropriate for ages 10–15 */
+  /** Clear Arabic prompt appropriate for ages 20 and under (teens & young adults) */
   question: string;
   /** Canonical primary answer shown to host (and revealed after challenge ends) */
   correctAnswer: string;
