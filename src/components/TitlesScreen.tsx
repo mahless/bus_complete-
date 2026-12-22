@@ -5,7 +5,6 @@ import {
   Check,
   Dices,
   Lock,
-  LogIn,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -16,21 +15,20 @@ import {
   type TitleTier,
 } from '../data/titlesConfig.ts';
 import type { PublicTitleSummary } from '../engine/titles.ts';
+import type { LocalMatchFeedback } from '../services/titlesLocal.ts';
 import { TrophyBadge } from './TrophyBadge.tsx';
 
 interface TitlesScreenProps {
   isOpen: boolean;
   isOwnProfile: boolean;
-  isSignedIn: boolean;
-  isAnonymous?: boolean;
   targetName: string;
   summary: PublicTitleSummary | null;
+  lastMatchFeedback?: LocalMatchFeedback | null;
   loading: boolean;
   equippingTitleId: TitleId | 'clear' | null;
   errorMessage: string | null;
   onClose: () => void;
   onEquipTitle: (titleId: TitleId | null) => void;
-  onSignIn: () => void;
 }
 
 const TITLE_ICONS: Record<TitleId, React.ComponentType<{ className?: string }>> = {
@@ -69,15 +67,14 @@ const TIER_CARD_ACCENT: Record<TitleTier, { ring: string; iconBg: string; bar: s
 export const TitlesScreen: React.FC<TitlesScreenProps> = ({
   isOpen,
   isOwnProfile,
-  isSignedIn,
   targetName,
   summary,
+  lastMatchFeedback,
   loading,
   equippingTitleId,
   errorMessage,
   onClose,
   onEquipTitle,
-  onSignIn,
 }) => {
   if (!isOpen) return null;
 
@@ -150,36 +147,69 @@ export const TitlesScreen: React.FC<TitlesScreenProps> = ({
           </div>
 
           <div className="shrink-0 sm:text-left border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
-            <p className="text-xs font-bold text-slate-500">المستويات المفتوحة</p>
-            <p dir="ltr" className="inline-block font-mono-num text-2xl sm:text-3xl font-black text-[#1D4ED8] leading-tight">
-              {unlockedTiers} / {maxTiers}
-            </p>
-            <p className="text-xs font-bold text-slate-500">
-              أعلى مستوى: {TITLES_CONFIG.tierLabels[summary?.highestTier ?? 'none']}
-            </p>
+            {isOwnProfile ? (
+              <>
+                <p className="text-xs font-bold text-slate-500">المستويات المفتوحة</p>
+                <p dir="ltr" className="inline-block font-mono-num text-2xl sm:text-3xl font-black text-[#1D4ED8] leading-tight">
+                  {unlockedTiers} / {maxTiers}
+                </p>
+                <p className="text-xs font-bold text-slate-500">
+                  أعلى مستوى: {TITLES_CONFIG.tierLabels[summary?.highestTier ?? 'none']}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-bold text-slate-500">أعلى مستوى</p>
+                <p className="text-xl sm:text-2xl font-black text-[#1D4ED8] leading-tight">
+                  {TITLES_CONFIG.tierLabels[summary?.highestTier ?? 'none']}
+                </p>
+              </>
+            )}
           </div>
         </section>
 
-        {/* Sign-in Prompt if viewing own titles while signed out */}
-        {isOwnProfile && !isSignedIn && (
-          <section className="rounded-3xl bg-blue-50 border-2 border-[#1D4ED8]/30 p-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F1D36]">
-                سجّل الدخول لحفظ ألقابك بأمان
-              </h2>
-              <p className="mt-1 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                يُربط تقدّم الألقاب بحسابك ويُحفظ تلقائيًا في السحابة بعد اكتمال مباريات تضم{' '}
-                {TITLES_CONFIG.minPlayersPerMatch} لاعبين على الأقل دون أي تكرار.
+        {/* Last Match Feedback (explains honestly why last match counted or didn't) */}
+        {isOwnProfile && lastMatchFeedback && (
+          <section
+            role="status"
+            data-testid="titles-last-match-feedback"
+            className={`rounded-2xl border px-4 py-3 mb-5 text-xs sm:text-sm font-bold leading-relaxed ${
+              lastMatchFeedback.eligible && lastMatchFeedback.qualifiedTitleIds.length > 0
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                : 'bg-amber-50/80 border-amber-300 text-amber-950'
+            }`}
+          >
+            {lastMatchFeedback.eligible && lastMatchFeedback.qualifiedTitleIds.length > 0 ? (
+              <p>
+                تم احتساب آخر مباراة ضمن:{' '}
+                {lastMatchFeedback.qualifiedTitleIds
+                  .map((id) => TITLE_BY_ID[id].name)
+                  .join('، ')}
               </p>
-            </div>
-            <button
-              type="button"
-              onClick={onSignIn}
-              className="shrink-0 inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-2xl bg-[#0F1D36] hover:bg-[#1E293B] text-white text-sm font-extrabold btn-tactile cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
-              <span>تسجيل الدخول</span>
-            </button>
+            ) : !lastMatchFeedback.eligible && lastMatchFeedback.reason === 'too_few_players' ? (
+              <p>
+                آخر مباراة ({lastMatchFeedback.playerCount}{' '}
+                {lastMatchFeedback.playerCount === 1 ? 'لاعب' : 'لاعبين'}) لم تُحتسب لأن الألقاب تتطلب{' '}
+                {TITLES_CONFIG.minPlayersPerMatch} لاعبين على الأقل.
+              </p>
+            ) : !lastMatchFeedback.eligible && lastMatchFeedback.reason === 'incomplete_rounds' ? (
+              <p>آخر مباراة لم تُحتسب لأنها لم تكتمل حتى النهاية.</p>
+            ) : (
+              <div>
+                <p>آخر مباراة كانت مكتملة ومؤهلة، لكنها لم تحقق شرط أي لقب:</p>
+                <p className="mt-1 text-[11px] sm:text-xs font-bold opacity-85">
+                  صحيحة وفريدة: <span dir="ltr" className="inline-block font-mono-num">{lastMatchFeedback.uniquePercent}%</span>
+                  {' · '}
+                  خاطئة: <span dir="ltr" className="inline-block font-mono-num">{lastMatchFeedback.wrongPercent}%</span>
+                  {' · '}
+                  فارغة: <span className="font-mono-num">{lastMatchFeedback.emptySlots}</span>
+                  {' · '}
+                  أوتوبيس: <span dir="ltr" className="inline-block font-mono-num">{lastMatchFeedback.autobusPressedRounds} / {lastMatchFeedback.totalRounds}</span>
+                  {' · '}
+                  {lastMatchFeedback.isWinner ? 'فوز' : 'بدون فوز'}
+                </p>
+              </div>
+            )}
           </section>
         )}
 
@@ -192,7 +222,11 @@ export const TitlesScreen: React.FC<TitlesScreenProps> = ({
           </div>
         )}
 
-        {loading && !summary ? (
+        {!isOwnProfile ? (
+          <div className="ticket-surface rounded-3xl p-6 text-center text-sm font-bold text-slate-600 leading-relaxed">
+            تُحفظ تفاصيل التقدم لكل لقب محليًا على جهاز اللاعب، ويظهر هنا أعلى مستوى وصل إليه ولقبه المختار داخل الغرفة.
+          </div>
+        ) : loading && !summary ? (
           <div className="ticket-surface rounded-3xl p-10 text-center text-sm font-bold text-slate-500">
             جارٍ تحميل الألقاب...
           </div>
@@ -339,9 +373,9 @@ export const TitlesScreen: React.FC<TitlesScreenProps> = ({
 
         {/* Concise Rules Footer */}
         <p className="mt-6 text-center text-xs text-slate-500 leading-relaxed">
-          تُحتسب الألقاب وتُحفظ تلقائيًا في السحابة للمباريات المكتملة التي تضم{' '}
+          تُحفظ الألقاب محليًا على هذا الجهاز للمباريات المكتملة التي تضم{' '}
           {TITLES_CONFIG.minPlayersPerMatch} لاعبين على الأقل وبشكل تراكمي دون اشتراط التتابع.
-          النسب تُحسب من كل خانات المباراة والخانة الفارغة ليست صحيحة.
+          النسب تُحسب من كل خانات المباراة والخانة الفارغة ليست صحيحة. قد تُحذف عند مسح بيانات المتصفح أو إزالة التطبيق.
         </p>
       </div>
     </div>

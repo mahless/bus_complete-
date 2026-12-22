@@ -62,17 +62,18 @@ import {
 } from './services/roomActivityLog.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
 import {
-  acknowledgeTitleUnlocks,
   bindRoomAuthUid,
-  equipMyTitle,
-  fetchMyTitles,
-  fetchPlayerTitles,
   getAuthHeader,
 } from './services/titlesApi.ts';
 import {
+  acknowledgeLocalTitleUnlocks,
   buildMatchIdForTitles,
-  recordCompletedMatchInFirestore,
-} from './services/titlesFirestore.ts';
+  buildPublicTitleSummaryFromBadge,
+  equipLocalTitle,
+  fetchMyLocalTitles,
+  recordCompletedMatchLocally,
+  type LocalMatchFeedback,
+} from './services/titlesLocal.ts';
 import { initAppAutoUpdater, type AppUpdaterHandle } from './pwa/appUpdater.ts';
 import {
   clearActiveSession,
@@ -165,9 +166,14 @@ export default function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const updaterRef = useRef<AppUpdaterHandle | null>(null);
 
-  // Authoritative Titles state (synced strictly from server)
-  const [myTitlesSummary, setMyTitlesSummary] = useState<PublicTitleSummary | null>(null);
-  const [titlesLoading, setTitlesLoading] = useState(false);
+  // Local device Titles state (stored on this device via localStorage)
+  const [myTitlesSummary, setMyTitlesSummary] = useState<PublicTitleSummary>(
+    () => fetchMyLocalTitles().summary,
+  );
+  const [lastMatchFeedback, setLastMatchFeedback] = useState<LocalMatchFeedback | null>(
+    () => fetchMyLocalTitles().lastMatchFeedback,
+  );
+  const [titlesLoading] = useState(false);
   const [titlesError, setTitlesError] = useState<string | null>(null);
   const [equippingTitleId, setEquippingTitleId] = useState<TitleId | 'clear' | null>(null);
   const [titlesViewTarget, setTitlesViewTarget] = useState<{
@@ -176,7 +182,9 @@ export default function App() {
     playerName: string;
     summary: PublicTitleSummary | null;
   } | null>(null);
-  const [unlockQueue, setUnlockQueue] = useState<TitleUnlockRecord[]>([]);
+  const [unlockQueue, setUnlockQueue] = useState<TitleUnlockRecord[]>(() =>
+    fetchMyLocalTitles().unseenUnlocks,
+  );
   const [titleAnnouncement, setTitleAnnouncement] = useState<TitleUnlockAnnouncement | null>(null);
 
   // Read optional invite room code from URL (?room=CODE)
@@ -219,16 +227,11 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToastMessage(null), durationMs);
   }, []);
 
-  const refreshMyTitles = useCallback(async (user: User | null) => {
-    if (!user) {
-      setMyTitlesSummary(null);
-      setUnlockQueue([]);
-      return;
-    }
-    const res = await fetchMyTitles(user);
-    if (!res.ok) return;
-    setMyTitlesSummary(res.data.summary);
-    const freshUnlocks = res.data.unseenUnlocks.filter((u) => {
+  const refreshMyTitles = useCallback(() => {
+    const data = fetchMyLocalTitles();
+    setMyTitlesSummary(data.summary);
+    setLastMatchFeedback(data.lastMatchFeedback);
+    const freshUnlocks = data.unseenUnlocks.filter((u) => {
       if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
       seenModalUnlockIdsRef.current.add(u.eventId);
       return true;
@@ -266,52 +269,41 @@ export default function App() {
         }
       }
       if (nextRoom.phase === 'finished') {
-        const user = cloudUserRef.current;
         const myPlayerId = activeCredsRef.current?.playerId;
-        if (user && myPlayerId) {
-          const matchKey = `${user.uid}_${buildMatchIdForTitles(nextRoom)}`;
+        if (myPlayerId) {
+          const matchKey = `${myPlayerId}_${buildMatchIdForTitles(nextRoom)}`;
           if (recordedFinishKeyRef.current !== matchKey) {
             recordedFinishKeyRef.current = matchKey;
             const myName =
               nextRoom.players.find((p) => p.id === myPlayerId)?.name ??
-              (profileRef.current.name.trim() || user.displayName || 'لاعب');
-            void recordCompletedMatchInFirestore({
-              uid: user.uid,
+              (profileRef.current.name.trim() || cloudUserRef.current?.displayName || 'لاعب');
+            const res = recordCompletedMatchLocally({
               room: nextRoom,
               playerId: myPlayerId,
               playerName: myName,
-            })
-              .then((res) => {
-                if (res.summary) {
-                  setMyTitlesSummary(res.summary);
-                  setTitlesViewTarget((cur) =>
-                    cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
-                  );
-                }
-                const freshUnlocks = res.unlocked.filter((u) => {
-                  if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
-                  seenModalUnlockIdsRef.current.add(u.eventId);
-                  return true;
-                });
-                if (freshUnlocks.length > 0) {
-                  setUnlockQueue((prevQueue) => [...prevQueue, ...freshUnlocks]);
-                  soundFx.playVictory();
-                }
-                if (res.announcements.length > 0) {
-                  for (const ann of res.announcements) {
-                    seenTitleToastIdsRef.current.add(ann.eventId);
-                  }
-                }
-                if (transportRef.current === 'firestore' && res.badge) {
-                  firestoreRoomRef.current?.syncMyTitleBadge(res.badge, res.announcements);
-                }
-              })
-              .catch(() => {
-                // Allow retry on next room update/reload if network dropped
-                if (recordedFinishKeyRef.current === matchKey) {
-                  recordedFinishKeyRef.current = null;
-                }
-              });
+            });
+            setMyTitlesSummary(res.summary);
+            setLastMatchFeedback(res.feedback);
+            setTitlesViewTarget((cur) =>
+              cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
+            );
+            const freshUnlocks = res.unlocked.filter((u) => {
+              if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
+              seenModalUnlockIdsRef.current.add(u.eventId);
+              return true;
+            });
+            if (freshUnlocks.length > 0) {
+              setUnlockQueue((prevQueue) => [...prevQueue, ...freshUnlocks]);
+              soundFx.playVictory();
+            }
+            if (res.announcements.length > 0) {
+              for (const ann of res.announcements) {
+                seenTitleToastIdsRef.current.add(ann.eventId);
+              }
+            }
+            if (transportRef.current === 'firestore') {
+              firestoreRoomRef.current?.syncMyTitleBadge(res.badge, res.announcements);
+            }
           }
         }
       }
@@ -334,11 +326,9 @@ export default function App() {
       if (seenTitleToastIdsRef.current.has(announcement.eventId)) return;
       seenTitleToastIdsRef.current.add(announcement.eventId);
 
-      // Owner receives the one-time celebratory modal via server unseenUnlocks
+      // Owner receives the one-time celebratory modal via local unseenUnlocks
       if (announcement.playerId === activeCredsRef.current?.playerId) {
-        if (cloudUserRef.current) {
-          void refreshMyTitles(cloudUserRef.current);
-        }
+        refreshMyTitles();
         return;
       }
 
@@ -463,13 +453,10 @@ export default function App() {
 
         if (!user) {
           setCloudProfile(null);
-          setMyTitlesSummary(null);
-          setUnlockQueue([]);
           return;
         }
 
-        // Load authoritative titles for the signed-in UID & bind UID to any active WS room
-        void refreshMyTitles(user);
+        // Bind UID to any active WS room
         const currentCreds = activeCredsRef.current;
         if (currentCreds && currentCreds.transport !== 'firestore') {
           void bindRoomAuthUid({
@@ -1481,87 +1468,56 @@ export default function App() {
 
   const activeUnlockModal = unlockQueue[0] ?? null;
 
-  const handleOpenOwnTitles = useCallback(async () => {
+  const handleOpenOwnTitles = useCallback(() => {
     setTitlesError(null);
+    const data = fetchMyLocalTitles();
+    setMyTitlesSummary(data.summary);
+    setLastMatchFeedback(data.lastMatchFeedback);
     setTitlesViewTarget({
       isOwn: true,
       playerName: profileRef.current.name.trim() || cloudProfileRef.current?.displayName || 'أنت',
-      summary: myTitlesSummary,
+      summary: data.summary,
     });
-    const user = cloudUserRef.current;
-    if (!user) return;
-    setTitlesLoading(true);
-    try {
-      const res = await fetchMyTitles(user);
-      if (res.ok) {
-        setMyTitlesSummary(res.data.summary);
-        setTitlesViewTarget((cur) =>
-          cur && cur.isOwn ? { ...cur, summary: res.data.summary } : cur,
-        );
-      } else {
-        setTitlesError(res.error);
-      }
-    } finally {
-      setTitlesLoading(false);
-    }
-  }, [myTitlesSummary]);
+  }, []);
 
   const handleOpenPlayerTitles = useCallback(
-    async (playerId: string, playerName: string) => {
+    (playerId: string, playerName: string) => {
       if (playerId === activeCredsRef.current?.playerId) {
-        await handleOpenOwnTitles();
+        handleOpenOwnTitles();
         return;
       }
       setTitlesError(null);
+      const playerBadge =
+        roomRef.current?.players.find((p) => p.id === playerId)?.titleBadge ?? null;
       setTitlesViewTarget({
         isOwn: false,
         playerId,
         playerName,
-        summary: null,
+        summary: buildPublicTitleSummaryFromBadge(playerBadge, playerName),
       });
-      const currentRoom = roomRef.current;
-      if (!currentRoom) return;
-      setTitlesLoading(true);
-      try {
-        const res = await fetchPlayerTitles(currentRoom.code, playerId, playerName);
-        if (res.ok) {
-          setTitlesViewTarget((cur) =>
-            cur && cur.playerId === playerId ? { ...cur, summary: res.data.summary } : cur,
-          );
-        } else {
-          setTitlesError(res.error);
-        }
-      } finally {
-        setTitlesLoading(false);
-      }
     },
     [handleOpenOwnTitles],
   );
 
   const handleEquipTitle = useCallback(
-    async (titleId: TitleId | null) => {
-      const user = cloudUserRef.current;
-      if (!user) {
-        setTitlesError('سجّل الدخول بحسابك أولًا لاختيار لقب.');
-        return;
-      }
+    (titleId: TitleId | null) => {
       setEquippingTitleId(titleId ?? 'clear');
       setTitlesError(null);
       try {
-        const res = await equipMyTitle(user, titleId);
+        const res = equipLocalTitle(titleId);
         if (!res.ok) {
           setTitlesError(res.error);
           return;
         }
-        setMyTitlesSummary(res.data.summary);
+        setMyTitlesSummary(res.summary);
         setTitlesViewTarget((cur) =>
-          cur && cur.isOwn ? { ...cur, summary: res.data.summary } : cur,
+          cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
         );
         if (transportRef.current === 'firestore') {
-          firestoreRoomRef.current?.syncMyTitleBadge(res.data.badge);
+          firestoreRoomRef.current?.syncMyTitleBadge(res.badge);
         }
         showToast(
-          titleId ? `تم اختيار لقب «${res.data.badge.equippedTitleName ?? ''}» بنجاح!` : 'تم إخفاء اللقب بجانب اسمك.',
+          titleId ? `تم اختيار لقب «${res.badge.equippedTitleName ?? ''}» بنجاح!` : 'تم إخفاء اللقب بجانب اسمك.',
           2600,
         );
       } finally {
@@ -1574,8 +1530,8 @@ export default function App() {
   const handleDismissUnlockModal = useCallback(() => {
     const current = unlockQueue[0];
     setUnlockQueue((prev) => prev.slice(1));
-    if (current && cloudUserRef.current) {
-      void acknowledgeTitleUnlocks(cloudUserRef.current, [current.eventId]);
+    if (current) {
+      acknowledgeLocalTitleUnlocks([current.eventId]);
     }
   }, [unlockQueue]);
 
@@ -1897,18 +1853,14 @@ export default function App() {
       <TitlesScreen
         isOpen={Boolean(titlesViewTarget)}
         isOwnProfile={Boolean(titlesViewTarget?.isOwn)}
-        isSignedIn={Boolean(cloudUser)}
-        isAnonymous={Boolean(cloudUser?.isAnonymous)}
         targetName={titlesViewTarget?.playerName ?? profile.name.trim()}
         summary={titlesViewTarget?.isOwn ? myTitlesSummary : (titlesViewTarget?.summary ?? null)}
+        lastMatchFeedback={titlesViewTarget?.isOwn ? lastMatchFeedback : null}
         loading={titlesLoading}
         equippingTitleId={equippingTitleId}
         errorMessage={titlesError}
         onClose={() => setTitlesViewTarget(null)}
-        onEquipTitle={(id) => void handleEquipTitle(id)}
-        onSignIn={() => {
-          void handleSignIn();
-        }}
+        onEquipTitle={(id) => handleEquipTitle(id)}
       />
 
       {/* One-time Celebratory Unlock Modal */}
