@@ -579,13 +579,9 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                   <Trophy className="w-8 h-8" aria-hidden="true" />
                 </div>
 
-                <p className="text-xs font-extrabold text-emerald-700">
-                  إجابة صحيحة معتمدة!
-                </p>
-
                 <div
                   data-testid="challenge-winner-name-frame"
-                  className="mt-3 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
+                  className="mt-2 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
                 >
                   {winnerPlayer && <PlayerAvatar avatarId={winnerPlayer.avatarId} size={36} />}
                   <span className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] truncate">
@@ -607,13 +603,10 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setWinnerModalChallengeId(null)}
-                  className="mt-4 text-[11px] font-bold text-slate-500 hover:text-[#0F1D36]"
-                >
-                  تختفي تلقائياً خلال ثوانٍ · اضغط للإغلاق
-                </button>
+                <p className="mt-4 text-sm font-extrabold text-[#0F1D36] leading-relaxed">
+                  الإجابة الصحيحة هي:{' '}
+                  <span className="text-emerald-700">{challenge.question.correctAnswer}</span>
+                </p>
               </div>
             </div>
           );
