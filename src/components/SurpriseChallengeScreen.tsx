@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Check,
@@ -557,60 +558,65 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
         </section>
       </div>
 
-      {/* Separate Centered 20-Point Winner Modal with Screen Blur (auto-dismisses after 4s) */}
-      {isResolved &&
+      {/* Separate 20-Point Winner Modal portaled to document.body so ancestor transforms never trap position:fixed */}
+      {typeof document !== 'undefined' &&
+        isResolved &&
         challenge.winnerPlayerId &&
-        winnerModalChallengeId === challenge.id && (() => {
-          const winnerPlayer = room.players.find((p) => p.id === challenge.winnerPlayerId) ?? null;
-          return (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-live="assertive"
-              data-testid="challenge-winner-modal"
-              onClick={() => setWinnerModalChallengeId(null)}
-              className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0F1D36]/45 backdrop-blur-md p-4 animate-view-enter"
-            >
+        winnerModalChallengeId === challenge.id &&
+        createPortal(
+          (() => {
+            const winnerPlayer = room.players.find((p) => p.id === challenge.winnerPlayerId) ?? null;
+            return (
               <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-sm rounded-3xl bg-white border-2 border-[#0F1D36] shadow-[0_14px_40px_rgba(15,29,54,0.35)] p-6 sm:p-7 text-center"
+                role="dialog"
+                aria-modal="true"
+                aria-live="assertive"
+                data-testid="challenge-winner-modal"
+                onClick={() => setWinnerModalChallengeId(null)}
+                className="fixed inset-0 z-[100] flex items-start justify-center bg-[#0F1D36]/45 backdrop-blur-md px-4 pt-[14vh] sm:pt-[18vh] pb-6 overflow-y-auto"
               >
-                <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] text-[#0F1D36] flex items-center justify-center mb-3 shadow-sm">
-                  <Trophy className="w-8 h-8" aria-hidden="true" />
-                </div>
-
                 <div
-                  data-testid="challenge-winner-name-frame"
-                  className="mt-2 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm rounded-3xl bg-white border-2 border-[#0F1D36] shadow-[0_14px_40px_rgba(15,29,54,0.35)] p-6 sm:p-7 text-center animate-view-enter"
                 >
-                  {winnerPlayer && <PlayerAvatar avatarId={winnerPlayer.avatarId} size={36} />}
-                  <span className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] truncate">
-                    {challenge.winnerPlayerName ?? winnerPlayer?.name ?? 'الفائز'}
-                  </span>
-                </div>
+                  <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] text-[#0F1D36] flex items-center justify-center mb-3 shadow-sm">
+                    <Trophy className="w-8 h-8" aria-hidden="true" />
+                  </div>
 
-                <div className="mt-4">
-                  <span
-                    dir="rtl"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-1.5 shadow-sm"
+                  <div
+                    data-testid="challenge-winner-name-frame"
+                    className="mt-2 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
                   >
-                    <span dir="ltr" className="font-mono-num text-xl font-black">
-                      +{challenge.pointsAwarded || CHALLENGE_POINTS}
+                    {winnerPlayer && <PlayerAvatar avatarId={winnerPlayer.avatarId} size={36} />}
+                    <span className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] truncate">
+                      {challenge.winnerPlayerName ?? winnerPlayer?.name ?? 'الفائز'}
                     </span>
-                    <span className="font-display text-sm font-extrabold">
-                      نقطة
-                    </span>
-                  </span>
-                </div>
+                  </div>
 
-                <p className="mt-4 text-sm font-extrabold text-[#0F1D36] leading-relaxed">
-                  الإجابة الصحيحة هي:{' '}
-                  <span className="text-emerald-700">{challenge.question.correctAnswer}</span>
-                </p>
+                  <div className="mt-4">
+                    <span
+                      dir="rtl"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-1.5 shadow-sm"
+                    >
+                      <span dir="ltr" className="font-mono-num text-xl font-black">
+                        +{challenge.pointsAwarded || CHALLENGE_POINTS}
+                      </span>
+                      <span className="font-display text-sm font-extrabold">
+                        نقطة
+                      </span>
+                    </span>
+                  </div>
+
+                  <p className="mt-4 text-sm font-extrabold text-[#0F1D36] leading-relaxed">
+                    الإجابة الصحيحة هي:{' '}
+                    <span className="text-emerald-700">{challenge.question.correctAnswer}</span>
+                  </p>
+                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })(),
+          document.body,
+        )}
     </div>
   );
 };
