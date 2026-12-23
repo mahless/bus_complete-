@@ -1,8 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
-import type { AvatarId, PlayerProfile, PlayerTitleBadge, SessionCredentials } from '../engine/types.ts';
+import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
-import { TitleTrophyFrame } from './TrophyBadge.tsx';
 
 const HERO_IMAGE_URL = '/src/assets/images/autobus_hero_illustration_1797455743399.jpg';
 
@@ -21,8 +20,6 @@ interface HomeScreenProps {
   errorNeedsSignIn?: boolean;
   onSignInAndContinue?: () => void;
   onClearError: () => void;
-  titleBadge?: PlayerTitleBadge | null;
-  onOpenTitles?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -40,8 +37,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   errorNeedsSignIn = false,
   onSignInAndContinue,
   onClearError,
-  titleBadge = null,
-  onOpenTitles,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
@@ -204,24 +199,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </button>
 
                   {isNameConfirmed ? (
-                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={handleEditName}
-                        aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
-                        title="اضغط لتعديل الاسم"
-                        className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
-                      >
-                        <span className="truncate">{profile.name.trim()}</span>
-                      </button>
-                      {onOpenTitles && (
-                        <TitleTrophyFrame
-                          badge={titleBadge}
-                          playerName={profile.name.trim()}
-                          onClick={onOpenTitles}
-                        />
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleEditName}
+                      aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
+                      title="اضغط لتعديل الاسم"
+                      className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
+                    >
+                      <span className="truncate">{profile.name.trim()}</span>
+                    </button>
                   ) : (
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <input

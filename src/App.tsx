@@ -4,16 +4,13 @@ import { LayoutGrid, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
   PlayerProfile,
-  PlayerTitleBadge,
   PublicRoomState,
   SessionCredentials,
-  TitleUnlockAnnouncement,
 } from './engine/types.ts';
-import type { TitleId } from './data/titlesConfig.ts';
-import type { PublicTitleSummary, TitleUnlockRecord } from './engine/titles.ts';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LobbyScreen } from './components/LobbyScreen.tsx';
+import { MatchTitlesScreen } from './components/MatchTitlesScreen.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PlayScreen } from './components/PlayScreen.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
@@ -21,9 +18,6 @@ import { ResultsScreen } from './components/ResultsScreen.tsx';
 import { ReturnControlModal } from './components/ReturnControlModal.tsx';
 import { ReviewScreen } from './components/ReviewScreen.tsx';
 import { SurpriseChallengeScreen } from './components/SurpriseChallengeScreen.tsx';
-import { TitlesScreen } from './components/TitlesScreen.tsx';
-import { TitleToast } from './components/TitleToast.tsx';
-import { TitleUnlockModal } from './components/TitleUnlockModal.tsx';
 import {
   getGuardState,
   useMobileBackNavigation,
@@ -61,19 +55,6 @@ import {
   type RoomActivityLogEntry,
 } from './services/roomActivityLog.ts';
 import { RealtimeClient, type ConnectionState } from './services/realtimeClient.ts';
-import {
-  bindRoomAuthUid,
-  getAuthHeader,
-} from './services/titlesApi.ts';
-import {
-  acknowledgeLocalTitleUnlocks,
-  buildMatchIdForTitles,
-  buildPublicTitleSummaryFromBadge,
-  equipLocalTitle,
-  fetchMyLocalTitles,
-  recordCompletedMatchLocally,
-  type LocalMatchFeedback,
-} from './services/titlesLocal.ts';
 import { initAppAutoUpdater, type AppUpdaterHandle } from './pwa/appUpdater.ts';
 import {
   clearActiveSession,
@@ -166,26 +147,16 @@ export default function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const updaterRef = useRef<AppUpdaterHandle | null>(null);
 
-  // Local device Titles state (stored on this device via localStorage)
-  const [myTitlesSummary, setMyTitlesSummary] = useState<PublicTitleSummary>(
-    () => fetchMyLocalTitles().summary,
-  );
-  const [lastMatchFeedback, setLastMatchFeedback] = useState<LocalMatchFeedback | null>(
-    () => fetchMyLocalTitles().lastMatchFeedback,
-  );
-  const [titlesLoading] = useState(false);
-  const [titlesError, setTitlesError] = useState<string | null>(null);
-  const [equippingTitleId, setEquippingTitleId] = useState<TitleId | 'clear' | null>(null);
-  const [titlesViewTarget, setTitlesViewTarget] = useState<{
-    isOwn: boolean;
-    playerId?: string;
-    playerName: string;
-    summary: PublicTitleSummary | null;
-  } | null>(null);
-  const [unlockQueue, setUnlockQueue] = useState<TitleUnlockRecord[]>(() =>
-    fetchMyLocalTitles().unseenUnlocks,
-  );
-  const [titleAnnouncement, setTitleAnnouncement] = useState<TitleUnlockAnnouncement | null>(null);
+  // Per-device Match Titles dismissal state (allows each player to click "متابعة" independently)
+  const [dismissedMatchTitlesIds, setDismissedMatchTitlesIds] = useState<string[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('autobus_dismissed_match_titles_v1');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Read optional invite room code from URL (?room=CODE)
   const [initialRoomCode] = useState<string>(() => {
@@ -195,9 +166,6 @@ export default function App() {
 
   const prevPhaseRef = useRef<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const titleToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const seenTitleToastIdsRef = useRef<Set<string>>(new Set());
-  const seenModalUnlockIdsRef = useRef<Set<string>>(new Set());
   const cloudUserRef = useRef<User | null>(null);
   const profileRef = useRef<PlayerProfile>(profile);
   const cloudProfileRef = useRef<CloudUserProfile | null>(null);
@@ -205,41 +173,16 @@ export default function App() {
   const roomRef = useRef<PublicRoomState | null>(null);
   const profileSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncedRoomKeyRef = useRef<string | null>(null);
-  const recordedFinishKeyRef = useRef<string | null>(null);
-  const ownTitleBadgeRef = useRef<PlayerTitleBadge | null>(null);
   activeCredsRef.current = activeCreds;
   roomRef.current = room;
 
   profileRef.current = profile;
   cloudProfileRef.current = cloudProfile;
-  ownTitleBadgeRef.current = myTitlesSummary
-    ? {
-        highestTier: myTitlesSummary.highestTier,
-        equippedTitleId: myTitlesSummary.equippedTitleId,
-        equippedTitleName: myTitlesSummary.equippedTitleName,
-        equippedTitleTier: myTitlesSummary.equippedTitleTier,
-      }
-    : null;
 
   const showToast = useCallback((msg: string, durationMs = 4000) => {
     setToastMessage(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMessage(null), durationMs);
-  }, []);
-
-  const refreshMyTitles = useCallback(() => {
-    const data = fetchMyLocalTitles();
-    setMyTitlesSummary(data.summary);
-    setLastMatchFeedback(data.lastMatchFeedback);
-    const freshUnlocks = data.unseenUnlocks.filter((u) => {
-      if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
-      seenModalUnlockIdsRef.current.add(u.eventId);
-      return true;
-    });
-    if (freshUnlocks.length > 0) {
-      setUnlockQueue((prev) => [...prev, ...freshUnlocks]);
-      soundFx.playVictory();
-    }
   }, []);
 
   const transportRef = useRef<'ws' | 'firestore'>('ws');
@@ -268,45 +211,6 @@ export default function App() {
           }
         }
       }
-      if (nextRoom.phase === 'finished') {
-        const myPlayerId = activeCredsRef.current?.playerId;
-        if (myPlayerId) {
-          const matchKey = `${myPlayerId}_${buildMatchIdForTitles(nextRoom)}`;
-          if (recordedFinishKeyRef.current !== matchKey) {
-            recordedFinishKeyRef.current = matchKey;
-            const myName =
-              nextRoom.players.find((p) => p.id === myPlayerId)?.name ??
-              (profileRef.current.name.trim() || cloudUserRef.current?.displayName || 'لاعب');
-            const res = recordCompletedMatchLocally({
-              room: nextRoom,
-              playerId: myPlayerId,
-              playerName: myName,
-            });
-            setMyTitlesSummary(res.summary);
-            setLastMatchFeedback(res.feedback);
-            setTitlesViewTarget((cur) =>
-              cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
-            );
-            const freshUnlocks = res.unlocked.filter((u) => {
-              if (seenModalUnlockIdsRef.current.has(u.eventId)) return false;
-              seenModalUnlockIdsRef.current.add(u.eventId);
-              return true;
-            });
-            if (freshUnlocks.length > 0) {
-              setUnlockQueue((prevQueue) => [...prevQueue, ...freshUnlocks]);
-              soundFx.playVictory();
-            }
-            if (res.announcements.length > 0) {
-              for (const ann of res.announcements) {
-                seenTitleToastIdsRef.current.add(ann.eventId);
-              }
-            }
-            if (transportRef.current === 'firestore') {
-              firestoreRoomRef.current?.syncMyTitleBadge(res.badge, res.announcements);
-            }
-          }
-        }
-      }
       prevPhaseRef.current = nextRoom.phase;
     },
     onRoundLocked: (info: {
@@ -321,23 +225,6 @@ export default function App() {
       } else {
         showToast('انتهى الوقت! تم قفل الإجابات والانتقال للمراجعة.');
       }
-    },
-    onTitleUnlocked: (announcement: TitleUnlockAnnouncement) => {
-      if (seenTitleToastIdsRef.current.has(announcement.eventId)) return;
-      seenTitleToastIdsRef.current.add(announcement.eventId);
-
-      // Owner receives the one-time celebratory modal via local unseenUnlocks
-      if (announcement.playerId === activeCredsRef.current?.playerId) {
-        refreshMyTitles();
-        return;
-      }
-
-      // Other players receive a brief non-blocking toast that auto-dismisses and never covers answers
-      setTitleAnnouncement(announcement);
-      if (titleToastTimerRef.current) clearTimeout(titleToastTimerRef.current);
-      titleToastTimerRef.current = setTimeout(() => {
-        setTitleAnnouncement((cur) => (cur?.eventId === announcement.eventId ? null : cur));
-      }, 4500);
     },
     onRoomLeft: () => {
       realtimeRef.current?.disconnect();
@@ -396,6 +283,11 @@ export default function App() {
 
   // Wake up backend server on boot (helpful for installed PWAs & cold starts), start instant auto-updater, and cleanup on unmount
   useEffect(() => {
+    try {
+      window.localStorage.removeItem('autobus_titles_local_v1');
+    } catch {
+      // Ignore storage errors
+    }
     warmUpServer();
     const updater = initAppAutoUpdater({
       onUpdateReady: () => {
@@ -414,7 +306,6 @@ export default function App() {
       realtimeRef.current?.disconnect();
       firestoreRoomRef.current?.disconnect();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      if (titleToastTimerRef.current) clearTimeout(titleToastTimerRef.current);
       if (profileSyncTimerRef.current) clearTimeout(profileSyncTimerRef.current);
     };
   }, [showToast]);
@@ -454,19 +345,6 @@ export default function App() {
         if (!user) {
           setCloudProfile(null);
           return;
-        }
-
-        // Bind UID to any active WS room
-        const currentCreds = activeCredsRef.current;
-        if (currentCreds && currentCreds.transport !== 'firestore') {
-          void bindRoomAuthUid({
-            user,
-            roomCode: currentCreds.roomCode,
-            playerId: currentCreds.playerId,
-            sessionToken: currentCreds.sessionToken,
-          }).catch(() => {
-            // Silent retry on next reconnect
-          });
         }
 
         // If user just returned from a PWA Google Sign-In redirect with a pending room action, resume it automatically
@@ -588,12 +466,10 @@ export default function App() {
         return;
       }
 
-      const authHeaders = await getAuthHeader(cloudUserRef.current);
       const result = await apiJson<{ room: PublicRoomState }>(
         `/api/rooms/${encodeURIComponent(existing.roomCode)}/reconnect`,
         {
           method: 'POST',
-          headers: authHeaders,
           body: JSON.stringify({
             playerId: existing.playerId,
             sessionToken: existing.sessionToken,
@@ -695,7 +571,6 @@ export default function App() {
     setActiveCreds(null);
     setRoom(null);
     prevPhaseRef.current = null;
-    recordedFinishKeyRef.current = null;
     setView('home');
   }, []);
 
@@ -872,7 +747,6 @@ export default function App() {
       avatarId: profileRef.current.avatarId,
       totalRounds,
       initialUsedLetters: loadRecentUsedLetters(),
-      initialTitleBadge: ownTitleBadgeRef.current ?? undefined,
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -902,7 +776,6 @@ export default function App() {
       code: cleanCode,
       playerName: trimmedName,
       avatarId: profileRef.current.avatarId,
-      initialTitleBadge: ownTitleBadgeRef.current ?? undefined,
     });
     if (!fsRes.ok) {
       setErrorMessage(fsRes.error);
@@ -1001,7 +874,6 @@ export default function App() {
     setErrorNeedsRefresh(false);
     setErrorNeedsSignIn(false);
     try {
-      const authHeaders = await getAuthHeader(cloudUserRef.current);
       const result = await apiJson<{
         room: PublicRoomState;
         playerId: string;
@@ -1010,7 +882,6 @@ export default function App() {
         '/api/rooms',
         {
           method: 'POST',
-          headers: authHeaders,
           body: JSON.stringify({
             playerName: trimmedName,
             avatarId: profile.avatarId,
@@ -1098,7 +969,6 @@ export default function App() {
     setErrorNeedsRefresh(false);
     setErrorNeedsSignIn(false);
     try {
-      const authHeaders = await getAuthHeader(cloudUserRef.current);
       const result = await apiJson<{
         room: PublicRoomState;
         playerId: string;
@@ -1107,7 +977,6 @@ export default function App() {
         `/api/rooms/${encodeURIComponent(cleanCode)}/join`,
         {
           method: 'POST',
-          headers: authHeaders,
           body: JSON.stringify({
             playerName: trimmedName,
             avatarId: profile.avatarId,
@@ -1206,12 +1075,10 @@ export default function App() {
         return;
       }
 
-      const authHeaders = await getAuthHeader(cloudUserRef.current);
       const result = await apiJson<{ room: PublicRoomState }>(
         `/api/rooms/${encodeURIComponent(savedSession.roomCode)}/reconnect`,
         {
           method: 'POST',
-          headers: authHeaders,
           body: JSON.stringify({
             playerId: savedSession.playerId,
             sessionToken: savedSession.sessionToken,
@@ -1466,88 +1333,47 @@ export default function App() {
     await handleJoinRoom(item.code);
   };
 
-  const activeUnlockModal = unlockQueue[0] ?? null;
-
-  const handleOpenOwnTitles = useCallback(() => {
-    setTitlesError(null);
-    const data = fetchMyLocalTitles();
-    setMyTitlesSummary(data.summary);
-    setLastMatchFeedback(data.lastMatchFeedback);
-    setTitlesViewTarget({
-      isOwn: true,
-      playerName: profileRef.current.name.trim() || cloudProfileRef.current?.displayName || 'أنت',
-      summary: data.summary,
+  const handleDismissMatchTitles = useCallback(() => {
+    const matchId = roomRef.current?.matchTitles?.matchId;
+    if (!matchId) return;
+    setDismissedMatchTitlesIds((prev) => {
+      if (prev.includes(matchId)) return prev;
+      const next = [...prev.slice(-20), matchId];
+      try {
+        window.sessionStorage.setItem('autobus_dismissed_match_titles_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
     });
   }, []);
 
-  const handleOpenPlayerTitles = useCallback(
-    (playerId: string, playerName: string) => {
-      if (playerId === activeCredsRef.current?.playerId) {
-        handleOpenOwnTitles();
-        return;
-      }
-      setTitlesError(null);
-      const playerBadge =
-        roomRef.current?.players.find((p) => p.id === playerId)?.titleBadge ?? null;
-      setTitlesViewTarget({
-        isOwn: false,
-        playerId,
-        playerName,
-        summary: buildPublicTitleSummaryFromBadge(playerBadge, playerName),
-      });
-    },
-    [handleOpenOwnTitles],
-  );
-
-  const handleEquipTitle = useCallback(
-    (titleId: TitleId | null) => {
-      setEquippingTitleId(titleId ?? 'clear');
-      setTitlesError(null);
+  const handleReopenMatchTitles = useCallback(() => {
+    const matchId = roomRef.current?.matchTitles?.matchId;
+    if (!matchId) return;
+    setDismissedMatchTitlesIds((prev) => {
+      if (!prev.includes(matchId)) return prev;
+      const next = prev.filter((id) => id !== matchId);
       try {
-        const res = equipLocalTitle(titleId);
-        if (!res.ok) {
-          setTitlesError(res.error);
-          return;
-        }
-        setMyTitlesSummary(res.summary);
-        setTitlesViewTarget((cur) =>
-          cur && cur.isOwn ? { ...cur, summary: res.summary } : cur,
-        );
-        if (transportRef.current === 'firestore') {
-          firestoreRoomRef.current?.syncMyTitleBadge(res.badge);
-        }
-        showToast(
-          titleId ? `تم اختيار لقب «${res.badge.equippedTitleName ?? ''}» بنجاح!` : 'تم إخفاء اللقب بجانب اسمك.',
-          2600,
-        );
-      } finally {
-        setEquippingTitleId(null);
+        window.sessionStorage.setItem('autobus_dismissed_match_titles_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
       }
-    },
-    [showToast],
+      return next;
+    });
+  }, []);
+
+  const showMatchTitlesScreen = Boolean(
+    view === 'room' &&
+      room &&
+      activeCreds &&
+      room.phase === 'finished' &&
+      room.matchTitles?.eligible &&
+      !dismissedMatchTitlesIds.includes(room.matchTitles.matchId),
   );
-
-  const handleDismissUnlockModal = useCallback(() => {
-    const current = unlockQueue[0];
-    setUnlockQueue((prev) => prev.slice(1));
-    if (current) {
-      acknowledgeLocalTitleUnlocks([current.eventId]);
-    }
-  }, [unlockQueue]);
-
-  const ownTitleBadge: PlayerTitleBadge | null = myTitlesSummary
-    ? {
-        highestTier: myTitlesSummary.highestTier,
-        equippedTitleId: myTitlesSummary.equippedTitleId,
-        equippedTitleName: myTitlesSummary.equippedTitleName,
-        equippedTitleTier: myTitlesSummary.equippedTitleTier,
-      }
-    : null;
 
   useRegisterBackOverlay(showReturnModal, () => setShowReturnModal(false));
   useRegisterBackOverlay(showLeaveConfirm, () => setShowLeaveConfirm(false));
-  useRegisterBackOverlay(Boolean(titlesViewTarget), () => setTitlesViewTarget(null));
-  useRegisterBackOverlay(Boolean(activeUnlockModal), handleDismissUnlockModal);
 
   useMobileBackNavigation({
     view,
@@ -1649,8 +1475,6 @@ export default function App() {
               setErrorNeedsSignIn(false);
               pendingCloudActionRef.current = null;
             }}
-            titleBadge={ownTitleBadge}
-            onOpenTitles={() => void handleOpenOwnTitles()}
           />
         )}
 
@@ -1666,7 +1490,6 @@ export default function App() {
                 onStartRound={() => getActiveClient()?.startRound()}
                 onClaimHost={() => void getActiveClient()?.claimHost()}
                 onLeaveRoom={handleLeaveRoom}
-                onOpenPlayerTitles={(pid, pname) => void handleOpenPlayerTitles(pid, pname)}
               />
             )}
 
@@ -1713,7 +1536,6 @@ export default function App() {
                   if (!client) return false;
                   return client.finalizeVoting();
                 }}
-                onOpenPlayerTitles={(pid, pname) => void handleOpenPlayerTitles(pid, pname)}
               />
             )}
 
@@ -1733,8 +1555,16 @@ export default function App() {
               />
             )}
 
+            {showMatchTitlesScreen && room.matchTitles && (
+              <MatchTitlesScreen
+                matchTitles={room.matchTitles}
+                currentPlayerId={activeCreds.playerId}
+                onContinue={handleDismissMatchTitles}
+              />
+            )}
+
             {((room.phase === 'results' && !room.challengeState?.activeChallenge) ||
-              room.phase === 'finished') && (
+              (room.phase === 'finished' && !showMatchTitlesScreen)) && (
               <ResultsScreen
                 room={room}
                 currentPlayerId={activeCreds.playerId}
@@ -1743,7 +1573,11 @@ export default function App() {
                 onPlayAgain={() => getActiveClient()?.playAgain()}
                 onClaimHost={() => void getActiveClient()?.claimHost()}
                 onLeaveRoom={handleLeaveRoom}
-                onOpenPlayerTitles={(pid, pname) => void handleOpenPlayerTitles(pid, pname)}
+                onOpenMatchTitles={
+                  room.phase === 'finished' && room.matchTitles?.eligible
+                    ? handleReopenMatchTitles
+                    : undefined
+                }
               />
             )}
           </>
@@ -1848,33 +1682,6 @@ export default function App() {
       )}
 
       <OfflineIndicator wsState={wsState} inRoom={view === 'room'} />
-
-      {/* Titles Page Overlay */}
-      <TitlesScreen
-        isOpen={Boolean(titlesViewTarget)}
-        isOwnProfile={Boolean(titlesViewTarget?.isOwn)}
-        targetName={titlesViewTarget?.playerName ?? profile.name.trim()}
-        summary={titlesViewTarget?.isOwn ? myTitlesSummary : (titlesViewTarget?.summary ?? null)}
-        lastMatchFeedback={titlesViewTarget?.isOwn ? lastMatchFeedback : null}
-        loading={titlesLoading}
-        equippingTitleId={equippingTitleId}
-        errorMessage={titlesError}
-        onClose={() => setTitlesViewTarget(null)}
-        onEquipTitle={(id) => handleEquipTitle(id)}
-      />
-
-      {/* One-time Celebratory Unlock Modal */}
-      <TitleUnlockModal
-        unlock={activeUnlockModal}
-        onDismiss={handleDismissUnlockModal}
-        onOpenTitles={() => {
-          handleDismissUnlockModal();
-          void handleOpenOwnTitles();
-        }}
-      />
-
-      {/* Non-blocking auto-dismissing toast for other players */}
-      <TitleToast announcement={titleAnnouncement} />
 
       {/* Global Event & Alert Toast layered above all modals and overlays */}
       {toastMessage && (

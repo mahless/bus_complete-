@@ -53,9 +53,10 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
   const isHost = room.hostId === currentPlayerId;
   const isResolved = challenge.status === 'resolved';
   const [answerDraft, setAnswerDraft] = useState('');
-  const [showAnswerKey, setShowAnswerKey] = useState(true);
+  const [showAnswerKey, setShowAnswerKey] = useState(false);
   const [showRevealIntro, setShowRevealIntro] = useState(true);
   const [busySubmit, setBusySubmit] = useState(false);
+  const [winnerModalChallengeId, setWinnerModalChallengeId] = useState<string | null>(null);
   const alertedIdRef = useRef<string | null>(null);
   const winAlertedIdRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -66,6 +67,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
       alertedIdRef.current = challenge.id;
       setAnswerDraft('');
       setBusySubmit(false);
+      setShowAnswerKey(false);
       setShowRevealIntro(challenge.status === 'active');
       if (challenge.status === 'active') {
         soundFx.playChallengeAlert();
@@ -85,8 +87,17 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
     if (isResolved && challenge.winnerPlayerId && winAlertedIdRef.current !== challenge.id) {
       winAlertedIdRef.current = challenge.id;
       soundFx.playChallengeWin();
+      setWinnerModalChallengeId(challenge.id);
     }
   }, [challenge.id, challenge.winnerPlayerId, isResolved]);
+
+  useEffect(() => {
+    if (!winnerModalChallengeId) return;
+    const timer = window.setTimeout(() => {
+      setWinnerModalChallengeId(null);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [winnerModalChallengeId]);
 
   const orderedSubmissions = useMemo(
     () => sortChallengeSubmissions(challenge.submissions),
@@ -545,6 +556,68 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
           </ol>
         </section>
       </div>
+
+      {/* Separate Centered 20-Point Winner Modal with Screen Blur (auto-dismisses after 4s) */}
+      {isResolved &&
+        challenge.winnerPlayerId &&
+        winnerModalChallengeId === challenge.id && (() => {
+          const winnerPlayer = room.players.find((p) => p.id === challenge.winnerPlayerId) ?? null;
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-live="assertive"
+              data-testid="challenge-winner-modal"
+              onClick={() => setWinnerModalChallengeId(null)}
+              className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0F1D36]/45 backdrop-blur-md p-4 animate-view-enter"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-3xl bg-white border-2 border-[#0F1D36] shadow-[0_14px_40px_rgba(15,29,54,0.35)] p-6 sm:p-7 text-center"
+              >
+                <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] text-[#0F1D36] flex items-center justify-center mb-3 shadow-sm">
+                  <Trophy className="w-8 h-8" aria-hidden="true" />
+                </div>
+
+                <p className="text-xs font-extrabold text-emerald-700">
+                  إجابة صحيحة معتمدة!
+                </p>
+
+                <div
+                  data-testid="challenge-winner-name-frame"
+                  className="mt-3 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
+                >
+                  {winnerPlayer && <PlayerAvatar avatarId={winnerPlayer.avatarId} size={36} />}
+                  <span className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] truncate">
+                    {challenge.winnerPlayerName ?? winnerPlayer?.name ?? 'الفائز'}
+                  </span>
+                </div>
+
+                <div className="mt-4">
+                  <span
+                    dir="rtl"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-1.5 shadow-sm"
+                  >
+                    <span dir="ltr" className="font-mono-num text-xl font-black">
+                      +{challenge.pointsAwarded || CHALLENGE_POINTS}
+                    </span>
+                    <span className="font-display text-sm font-extrabold">
+                      نقطة
+                    </span>
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setWinnerModalChallengeId(null)}
+                  className="mt-4 text-[11px] font-bold text-slate-500 hover:text-[#0F1D36]"
+                >
+                  تختفي تلقائياً خلال ثوانٍ · اضغط للإغلاق
+                </button>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

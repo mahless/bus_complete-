@@ -371,121 +371,6 @@
         "createdAt",
         "updatedAt"
       ]
-    },
-    "UserTitles": {
-      "title": "UserTitles",
-      "description": "Cumulative per-user Titles progress, unlocked tier summary, and equipped display title (zero PII).",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID matching the document ID."
-        },
-        "fastCount": {
-          "type": "integer",
-          "description": "Cumulative qualifying matches for the السريع title."
-        },
-        "knowledgeCount": {
-          "type": "integer",
-          "description": "Cumulative qualifying matches for the خبير المعلومات title."
-        },
-        "blufferCount": {
-          "type": "integer",
-          "description": "Cumulative qualifying matches for the الهبيد title."
-        },
-        "equippedTitleId": {
-          "type": "string",
-          "enum": ["none", "fast", "knowledge", "bluffer"],
-          "description": "Currently selected display title shown beside the player name."
-        },
-        "highestTier": {
-          "type": "string",
-          "enum": ["none", "bronze", "silver", "gold"],
-          "description": "Highest unlocked tier across all three titles."
-        },
-        "processedMatchCount": {
-          "type": "integer",
-          "description": "Total unique completed matches recorded in the processedMatches subcollection."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the document was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the latest update."
-        }
-      },
-      "required": [
-        "uid",
-        "fastCount",
-        "knowledgeCount",
-        "blufferCount",
-        "equippedTitleId",
-        "highestTier",
-        "processedMatchCount",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "ProcessedTitleMatch": {
-      "title": "ProcessedTitleMatch",
-      "description": "Immutable idempotency record preventing duplicate match counting and storing one-time unlock events.",
-      "type": "object",
-      "properties": {
-        "matchId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Unique completed match identifier matching the document ID."
-        },
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Owner Firebase Auth UID."
-        },
-        "roomCode": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 8,
-          "pattern": "^[A-Z0-9]+$",
-          "description": "Room invite code where the match finished."
-        },
-        "qualifiedTitles": {
-          "type": "array",
-          "description": "List of title IDs qualified in this match (0 to 3 items)."
-        },
-        "unlockedEvents": {
-          "type": "array",
-          "description": "List of newly unlocked tier event maps emitted by this match (0 to 3 items)."
-        },
-        "seenByOwner": {
-          "type": "boolean",
-          "description": "True once the owner has dismissed the celebratory unlock modal."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when this match ledger record was created."
-        }
-      },
-      "required": [
-        "matchId",
-        "uid",
-        "roomCode",
-        "qualifiedTitles",
-        "unlockedEvents",
-        "seenByOwner",
-        "createdAt"
-      ]
     }
   },
   "firestore": {
@@ -512,14 +397,6 @@
     "/roomActivityLogs/{roomCode}": {
       "schema": { "$ref": "#/entities/RoomActivityLog" },
       "description": "Owner-only persistent activity log of rooms created and played, preserving host and participant names even after rooms close."
-    },
-    "/userTitles/{userId}": {
-      "schema": { "$ref": "#/entities/UserTitles" },
-      "description": "Per-user Titles progress, highest trophy tier, and equipped title (owner-only write, zero PII, no listing)."
-    },
-    "/userTitles/{userId}/processedMatches/{matchId}": {
-      "schema": { "$ref": "#/entities/ProcessedTitleMatch" },
-      "description": "Owner-only append-once ledger preventing duplicate match counting and tracking one-time unlock celebrations."
     }
   }
 }

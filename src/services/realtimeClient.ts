@@ -6,7 +6,6 @@ import type {
   RoundEndReason,
   ServerWSMessage,
   SessionCredentials,
-  TitleUnlockAnnouncement,
 } from '../engine/types.ts';
 
 import { loadRoundDrafts } from './sessionStorage.ts';
@@ -23,7 +22,6 @@ export interface RealtimeListeners {
   onRoomLeft: () => void;
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: ConnectionState) => void;
-  onTitleUnlocked?: (announcement: TitleUnlockAnnouncement) => void;
 }
 
 /**
@@ -280,9 +278,6 @@ export class RealtimeClient {
               endedByName: msg.endedByName,
               reason: msg.reason,
             });
-            break;
-          case 'title:unlocked':
-            this.listeners.onTitleUnlocked?.(msg.announcement);
             break;
           case 'room:left':
             this.listeners.onRoomLeft();

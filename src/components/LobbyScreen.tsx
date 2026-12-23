@@ -26,7 +26,6 @@ import {
 import type { Category, PublicRoomState } from '../engine/types.ts';
 import { PlayerAvatar } from './Avatars.tsx';
 import { HostClaimBanner } from './HostClaimBanner.tsx';
-import { TrophyBadge } from './TrophyBadge.tsx';
 
 interface LobbyScreenProps {
   room: PublicRoomState;
@@ -37,7 +36,6 @@ interface LobbyScreenProps {
   onStartRound: () => void;
   onClaimHost: () => void;
   onLeaveRoom: () => void;
-  onOpenPlayerTitles?: (playerId: string, playerName: string) => void;
 }
 
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
@@ -49,7 +47,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onStartRound,
   onClaimHost,
   onLeaveRoom,
-  onOpenPlayerTitles,
 }) => {
   const me = room.players.find((p) => p.id === currentPlayerId);
   const isHost = room.hostId === currentPlayerId;
@@ -230,17 +227,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <div className="min-w-0">
                       <p className="font-bold text-sm sm:text-base text-[#0F1D36] truncate flex items-center gap-1.5 flex-wrap">
                         <span>{p.name}</span>
-                        <TrophyBadge
-                          badge={p.titleBadge}
-                          playerName={p.name}
-                          onClick={
-                            onOpenPlayerTitles
-                              ? () => onOpenPlayerTitles(p.id, p.name)
-                              : undefined
-                          }
-                          showEquippedTitle
-                          size="xs"
-                        />
                         {isMe && <span className="text-xs font-bold text-[#1D4ED8]">(أنت)</span>}
                       </p>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">

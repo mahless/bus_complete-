@@ -24,13 +24,6 @@ export interface Category {
   isDefault: boolean;
 }
 
-export interface PlayerTitleBadge {
-  highestTier: 'none' | 'bronze' | 'silver' | 'gold';
-  equippedTitleId: 'fast' | 'knowledge' | 'bluffer' | null;
-  equippedTitleName: string | null;
-  equippedTitleTier: 'bronze' | 'silver' | 'gold' | null;
-}
-
 export interface Player {
   id: string;
   name: string;
@@ -41,7 +34,6 @@ export interface Player {
   totalScore: number;
   joinedAt: number;
   lastSeenAt: number;
-  titleBadge?: PlayerTitleBadge;
 }
 
 export interface ScoringRules {
@@ -205,6 +197,31 @@ export interface ChallengeMatchState {
   history: ChallengeHistoryEntry[];
 }
 
+export type MatchTitleId = 'fast' | 'knowledge' | 'bluffer';
+
+export interface MatchTitleWinner {
+  playerId: string;
+  playerName: string;
+  avatarId: AvatarId;
+  metricValue: number;
+  metricLabel: string;
+  secondaryLabel?: string;
+}
+
+export interface MatchTitleResult {
+  id: MatchTitleId;
+  winners: MatchTitleWinner[];
+}
+
+export interface MatchTitlesSummary {
+  matchId: string;
+  eligible: boolean;
+  computedAt: number;
+  totalRounds: number;
+  playerCount: number;
+  titles: MatchTitleResult[];
+}
+
 export interface PublicRoomState {
   code: string;
   phase: RoomPhase;
@@ -218,7 +235,7 @@ export interface PublicRoomState {
   completedRounds: RoundScoreResult[];
   challengeState?: ChallengeMatchState;
   matchNumber?: number;
-  titleAnnouncements?: TitleUnlockAnnouncement[];
+  matchTitles?: MatchTitlesSummary | null;
   serverNow: number;
 }
 
@@ -256,22 +273,9 @@ export type ClientWSMessage =
   | { type: 'challenge:close_no_winner' }
   | { type: 'challenge:dismiss' };
 
-export interface TitleUnlockAnnouncement {
-  eventId: string;
-  playerId: string;
-  playerName: string;
-  titleId: 'fast' | 'knowledge' | 'bluffer';
-  titleName: string;
-  newTier: 'bronze' | 'silver' | 'gold';
-  tierAdjective: string;
-  message: string;
-  unlockedAt: number;
-}
-
 export type ServerWSMessage =
   | { type: 'room:state'; room: PublicRoomState }
   | { type: 'round:locked'; endedByPlayerId: string | null; endedByName: string | null; reason: RoundEndReason }
-  | { type: 'title:unlocked'; announcement: TitleUnlockAnnouncement }
   | { type: 'pong'; clientTime: number; serverNow: number }
   | { type: 'room:left' }
   | { type: 'error'; code: string; message: string };

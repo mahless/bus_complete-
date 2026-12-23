@@ -12,10 +12,6 @@ export interface PersistedRoomRecord {
   authTokens: Record<string, string>; // playerId -> sha256(sessionToken)
   /** Monotonically increasing per-room match counter so rematches get distinct matchIds */
   matchSequence?: number;
-  /** Server-verified Firebase Auth UIDs bound to room playerIds (never broadcast publicly) */
-  uidByPlayerId?: Record<string, string>;
-  /** Server-side guard ensuring each completed match is processed for titles at most once */
-  processedTitleMatchIds?: string[];
 }
 
 export interface PersistedDatabase {

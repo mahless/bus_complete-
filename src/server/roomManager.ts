@@ -18,6 +18,7 @@ import {
   triggerSurpriseChallengeInPlace,
 } from '../engine/challenges.ts';
 import { cloneDefaultCategories, validateCategoriesList } from '../engine/categories.ts';
+import { computeMatchTitles } from '../engine/matchTitles.ts';
 import { scoreRound } from '../engine/scoring.ts';
 import type {
   AnswerEntry,
@@ -35,7 +36,6 @@ import {
   schedulePersistDatabase,
   type PersistedRoomRecord,
 } from './store.ts';
-import { TitlesStore } from './titlesStore.ts';
 
 export const FIXED_ROUND_DURATION_SEC = 120;
 export const LETTER_DRAW_DURATION_MS = 4000;
@@ -66,22 +66,15 @@ export class RoomManager {
   private rooms = new Map<string, PersistedRoomRecord>();
   private sockets = new Map<WebSocket, SocketBinding>();
   private roomTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private titlesStore: TitlesStore;
 
-  constructor(options?: { titlesStore?: TitlesStore }) {
-    this.titlesStore = options?.titlesStore ?? new TitlesStore({ persistEnabled: false });
+  constructor() {
     const db = loadPersistedDatabase();
     for (const [code, record] of Object.entries(db.rooms)) {
       // Mark players offline on cold server boot until their clients reconnect
-      const players = record.state.players.map((p) => {
-        const uid = record.uidByPlayerId?.[p.id];
-        return {
-          ...p,
-          isOnline: false,
-          ...(uid ? { titleBadge: this.titlesStore.getPublicBadge(uid) } : {}),
-        };
-      });
-      record.state.players = players;
+      record.state.players = record.state.players.map((p) => ({
+        ...p,
+        isOnline: false,
+      }));
       this.rooms.set(code, record);
 
       // Re-arm any active round timer if still in progress
@@ -290,7 +283,6 @@ export class RoomManager {
     avatarId: AvatarId;
     totalRounds?: number;
     initialUsedLetters?: unknown;
-    verifiedUid?: string;
   }):
     | { ok: true; room: PublicRoomState; playerId: string; sessionToken: string }
     | { ok: false; status: number; error: string } {
@@ -309,7 +301,6 @@ export class RoomManager {
     const playerId = `pl_${crypto.randomBytes(8).toString('hex')}`;
     const sessionToken = crypto.randomBytes(24).toString('hex');
     const now = Date.now();
-    const titleBadge = this.titlesStore.getPublicBadge(params.verifiedUid);
 
     const hostPlayer: Player = {
       id: playerId,
@@ -321,7 +312,6 @@ export class RoomManager {
       totalScore: 0,
       joinedAt: now,
       lastSeenAt: now,
-      titleBadge,
     };
 
     const record: PersistedRoomRecord = {
@@ -342,13 +332,13 @@ export class RoomManager {
         currentRound: null,
         completedRounds: [],
         challengeState: createInitialChallengeMatchState(totalRounds),
+        matchNumber: 1,
+        matchTitles: null,
       },
       authTokens: {
         [playerId]: this.hashToken(sessionToken),
       },
       matchSequence: 1,
-      uidByPlayerId: params.verifiedUid ? { [playerId]: params.verifiedUid } : {},
-      processedTitleMatchIds: [],
     };
 
     this.rooms.set(code, record);
@@ -366,7 +356,6 @@ export class RoomManager {
     code: string;
     playerName: string;
     avatarId: AvatarId;
-    verifiedUid?: string;
   }):
     | { ok: true; room: PublicRoomState; playerId: string; sessionToken: string }
     | { ok: false; status: number; error: string } {
@@ -401,7 +390,6 @@ export class RoomManager {
     const playerId = `pl_${crypto.randomBytes(8).toString('hex')}`;
     const sessionToken = crypto.randomBytes(24).toString('hex');
     const now = Date.now();
-    const titleBadge = this.titlesStore.getPublicBadge(params.verifiedUid);
 
     const newPlayer: Player = {
       id: playerId,
@@ -413,15 +401,10 @@ export class RoomManager {
       totalScore: 0,
       joinedAt: now,
       lastSeenAt: now,
-      titleBadge,
     };
 
     record.state.players.push(newPlayer);
     record.authTokens[playerId] = this.hashToken(sessionToken);
-    if (params.verifiedUid) {
-      if (!record.uidByPlayerId) record.uidByPlayerId = {};
-      record.uidByPlayerId[playerId] = params.verifiedUid;
-    }
     record.state.updatedAt = now;
     this.persist();
     this.broadcastRoomState(code);
@@ -438,7 +421,6 @@ export class RoomManager {
     code: string;
     playerId: string;
     sessionToken: string;
-    verifiedUid?: string;
   }):
     | { ok: true; room: PublicRoomState }
     | { ok: false; status: number; error: string } {
@@ -453,70 +435,12 @@ export class RoomManager {
       return { ok: false, status: 401, error: 'انتهت صلاحية الجلسة، يمكنك الانضمام مجددًا.' };
     }
 
-    if (params.verifiedUid) {
-      if (!record.uidByPlayerId) record.uidByPlayerId = {};
-      record.uidByPlayerId[player.id] = params.verifiedUid;
-      player.titleBadge = this.titlesStore.getPublicBadge(params.verifiedUid);
-    }
-
     player.isOnline = true;
     player.lastSeenAt = Date.now();
     this.persist();
     this.broadcastRoomState(code);
 
     return { ok: true, room: this.toPublicState(record) };
-  }
-
-  public bindVerifiedUid(params: {
-    code: string;
-    playerId: string;
-    sessionToken: string;
-    verifiedUid: string;
-  }): { ok: true; room: PublicRoomState } | { ok: false; status: number; error: string } {
-    const code = this.normalizeCode(params.code);
-    const record = this.rooms.get(code);
-    if (!record) {
-      return { ok: false, status: 404, error: 'الغرفة غير موجودة.' };
-    }
-    const player = record.state.players.find((p) => p.id === params.playerId);
-    if (!player || !this.verifyToken(record.authTokens[params.playerId], params.sessionToken)) {
-      return { ok: false, status: 401, error: 'تعذر التحقق من جلسة اللاعب.' };
-    }
-    if (!record.uidByPlayerId) record.uidByPlayerId = {};
-    record.uidByPlayerId[player.id] = params.verifiedUid;
-    player.titleBadge = this.titlesStore.getPublicBadge(params.verifiedUid);
-    this.persist();
-    this.broadcastRoomState(code);
-    return { ok: true, room: this.toPublicState(record) };
-  }
-
-  public refreshTitleBadgeForUid(verifiedUid: string): void {
-    const badge = this.titlesStore.getPublicBadge(verifiedUid);
-    for (const [code, record] of this.rooms.entries()) {
-      const uidMap = record.uidByPlayerId;
-      if (!uidMap) continue;
-      let changed = false;
-      for (const player of record.state.players) {
-        if (uidMap[player.id] === verifiedUid) {
-          player.titleBadge = badge;
-          changed = true;
-        }
-      }
-      if (changed) {
-        this.persist();
-        this.broadcastRoomState(code);
-      }
-    }
-  }
-
-  public getPlayerPublicTitles(rawCode: string, playerId: string) {
-    const code = this.normalizeCode(rawCode);
-    const record = this.rooms.get(code);
-    if (!record) return null;
-    const player = record.state.players.find((p) => p.id === playerId);
-    if (!player) return null;
-    const uid = record.uidByPlayerId?.[playerId];
-    return this.titlesStore.getPublicSummary(uid, player.name);
   }
 
   // ==================== WebSocket Lifecycle ====================
@@ -1192,27 +1116,10 @@ export class RoomManager {
     const isFinalRound = record.state.completedRounds.length >= record.state.settings.totalRounds;
     record.state.phase = isFinalRound ? 'finished' : 'results';
 
-    const pendingAnnouncements = [];
-
     if (isFinalRound) {
-      const seq = record.matchSequence ?? 1;
-      const matchId = `${record.state.code}_m${seq}_${record.state.createdAt}`;
-      if (!record.processedTitleMatchIds) record.processedTitleMatchIds = [];
-
-      if (!record.processedTitleMatchIds.includes(matchId)) {
-        record.processedTitleMatchIds.push(matchId);
-        const evalOutcome = this.titlesStore.recordCompletedMatch({
-          matchId,
-          room: record.state,
-          uidByPlayerId: record.uidByPlayerId ?? {},
-        });
-        for (const p of record.state.players) {
-          const nextBadge = evalOutcome.updatedBadgesByPlayerId[p.id];
-          if (nextBadge) {
-            p.titleBadge = nextBadge;
-          }
-        }
-        pendingAnnouncements.push(...evalOutcome.announcements);
+      // Compute match titles exactly once when the final round is finalized
+      if (!record.state.matchTitles) {
+        record.state.matchTitles = computeMatchTitles(record.state, Date.now());
       }
     } else {
       record.state.challengeState = ensureChallengeStateForMatch(
@@ -1237,13 +1144,6 @@ export class RoomManager {
 
     this.persist();
     this.broadcastRoomState(roomCode);
-
-    for (const announcement of pendingAnnouncements) {
-      this.broadcastToRoom(roomCode, {
-        type: 'title:unlocked',
-        announcement,
-      });
-    }
   }
 
   // ==================== Surprise Challenges ====================
@@ -1385,6 +1285,8 @@ export class RoomManager {
 
     this.clearRoundTimer(binding.roomCode);
     record.matchSequence = (record.matchSequence ?? 1) + 1;
+    record.state.matchNumber = record.matchSequence;
+    record.state.matchTitles = null;
     record.state.phase = 'lobby';
     record.state.currentRound = null;
     record.state.completedRounds = [];
