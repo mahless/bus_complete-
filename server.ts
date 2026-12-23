@@ -146,6 +146,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        allowedHosts: true,
       },
       appType: 'spa',
     });
@@ -276,6 +277,9 @@ async function startServer() {
       roomManager.handleDisconnect(ws);
     });
   });
+
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Autobus Complete server listening on http://0.0.0.0:${PORT}`);

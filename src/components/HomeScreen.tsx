@@ -40,10 +40,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
-  const [totalRounds, setTotalRounds] = useState<number>(3);
+  const [totalRounds, setTotalRounds] = useState<number>(5);
   const [imgFailed, setImgFailed] = useState(false);
   const [isNameConfirmed, setIsNameConfirmed] = useState<boolean>(() => profile.name.trim().length > 0);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
+  const [isRoundsPickerOpen, setIsRoundsPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const selectedAvatar = AVATAR_OPTIONS.find((opt) => opt.id === profile.avatarId) ?? AVATAR_OPTIONS[0];
 
@@ -126,7 +127,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Right Column (RTL Primary): Player Identity + Room Entry */}
         <section className="lg:col-span-6 flex flex-col justify-between ticket-surface rounded-3xl p-4 sm:p-8">
           <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-black text-[#0F1D36] leading-tight [text-wrap:balance]">
+            <h1 className="font-display text-[26px] sm:text-[32px] font-black text-[#0F1D36] text-center leading-tight [text-wrap:balance]">
               «أوتوبيس كومبليت»
             </h1>
 
@@ -159,6 +160,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 aria-selected={mode === 'join'}
                 onClick={() => {
                   setMode('join');
+                  setIsRoundsPickerOpen(false);
                   onClearError();
                 }}
                 className={`min-h-[46px] px-2 sm:px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap cursor-pointer ${
@@ -280,31 +282,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 )}
               </div>
 
-              {/* Mode-Specific Field */}
-              {mode === 'create' ? (
-                <div>
-                  <label htmlFor="rounds-count-select" className="block text-sm font-bold text-[#0F1D36] mb-1.5">
-                    عدد الجولات
-                  </label>
-                  <div className="grid grid-cols-5 gap-2">
-                    {[1, 3, 5, 7, 10].map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        onClick={() => setTotalRounds(count)}
-                        aria-pressed={totalRounds === count}
-                        className={`min-h-[44px] rounded-xl font-mono-num font-bold text-sm border-2 transition-colors ${
-                          totalRounds === count
-                            ? 'border-[#0F1D36] bg-amber-400 text-[#0F1D36]'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {count}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
+              {/* Mode-Specific Field & Action */}
+              {mode === 'join' && (
                 <div>
                   <label htmlFor="room-code-input" className="block text-sm font-bold text-[#0F1D36] mb-1.5">
                     رمز الغرفة
@@ -360,24 +339,87 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               )}
 
-              <button
-                type="submit"
-                data-start="true"
-                disabled={loadingAction !== null}
-                className="w-full min-h-[52px] px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center gap-2.5 btn-tactile"
-              >
-                {mode === 'create' ? (
-                  <>
-                    <span>{loadingAction === 'create' ? 'جارٍ إنشاء الغرفة...' : 'إنشاء غرفة خاصة'}</span>
-                    <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  </>
-                ) : (
-                  <>
-                    <span>{loadingAction === 'join' ? 'جارٍ الانضمام...' : 'دخول الغرفة الآن'}</span>
-                    <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  </>
-                )}
-              </button>
+              {mode === 'create' ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsRoundsPickerOpen((prev) => !prev)}
+                      aria-expanded={isRoundsPickerOpen}
+                      aria-controls="rounds-picker-panel"
+                      aria-label={`عدد الجولات (${totalRounds})`}
+                      title="تغيير عدد الجولات"
+                      className={`shrink-0 inline-flex items-center gap-1.5 h-[52px] px-3 rounded-2xl border-2 bg-white transition-colors cursor-pointer ${
+                        isRoundsPickerOpen
+                          ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
+                          : 'border-[#0F1D36]/15 hover:border-[#1D4ED8]/50'
+                      }`}
+                    >
+                      <span className="inline-flex items-center justify-center min-w-[30px] h-[30px] px-1.5 rounded-xl bg-amber-400 border border-[#0F1D36] font-mono-num font-black text-sm text-[#0F1D36]">
+                        {totalRounds}
+                      </span>
+                      <span className="text-xs sm:text-sm font-extrabold text-[#0F1D36] whitespace-nowrap">
+                        {totalRounds === 1 ? 'جولة' : 'جولات'}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                          isRoundsPickerOpen ? 'rotate-180 text-[#1D4ED8]' : 'text-[#0F1D36]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    <button
+                      type="submit"
+                      data-start="true"
+                      disabled={loadingAction !== null}
+                      className="flex-1 min-w-0 min-h-[52px] px-4 sm:px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
+                    >
+                      <span>{loadingAction === 'create' ? 'جارٍ الإنشاء...' : 'إنشاء غرفة'}</span>
+                      <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {isRoundsPickerOpen && (
+                    <div
+                      id="rounds-picker-panel"
+                      className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2 grid grid-cols-5 gap-1.5 sm:gap-2"
+                    >
+                      {[1, 3, 5, 7, 10].map((count) => {
+                        const selected = totalRounds === count;
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            onClick={() => {
+                              setTotalRounds(count);
+                              setIsRoundsPickerOpen(false);
+                            }}
+                            aria-pressed={selected}
+                            className={`min-h-[44px] rounded-xl font-mono-num font-bold text-sm border-2 transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#0F1D36] bg-amber-400 text-[#0F1D36]'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            {count}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="submit"
+                  data-start="true"
+                  disabled={loadingAction !== null}
+                  className="w-full min-h-[52px] px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center gap-2.5 btn-tactile"
+                >
+                  <span>{loadingAction === 'join' ? 'جارٍ الانضمام...' : 'دخول الغرفة الآن'}</span>
+                  <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+                </button>
+              )}
             </form>
           </div>
         </section>

@@ -294,7 +294,7 @@ export class RoomManager {
     const avatarId = this.sanitizeAvatar(params.avatarId);
     const totalRounds = Math.min(
       MAX_ROUNDS,
-      Math.max(MIN_ROUNDS, Number.isFinite(params.totalRounds) ? Math.round(params.totalRounds!) : 3),
+      Math.max(MIN_ROUNDS, Number.isFinite(params.totalRounds) ? Math.round(params.totalRounds!) : 5),
     );
 
     const code = this.generateRoomCode();
