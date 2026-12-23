@@ -183,16 +183,13 @@ export const MatchTitlesScreen: React.FC<MatchTitlesScreenProps> = ({
                 </div>
               </div>
 
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-500 leading-snug">
-                  {meta.criterion}
-                </p>
-                {isMyWin && (
+              {isMyWin && (
+                <div className="mt-2 pt-2 border-t border-blue-100 flex justify-end">
                   <span className="shrink-0 rounded-lg bg-[#1D4ED8] text-white px-2.5 py-0.5 text-[10px] sm:text-[11px] font-black shadow-sm whitespace-nowrap">
                     لقبك أنت!
                   </span>
-                )}
-              </div>
+                </div>
+              )}
             </article>
           );
         })}

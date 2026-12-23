@@ -96,7 +96,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
     if (!winnerModalChallengeId) return;
     const timer = window.setTimeout(() => {
       setWinnerModalChallengeId(null);
-    }, 4000);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [winnerModalChallengeId]);
 
