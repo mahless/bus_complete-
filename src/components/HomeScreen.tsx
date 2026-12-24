@@ -443,7 +443,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             )}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F1D36]/95 via-[#0F1D36]/65 to-transparent pt-12 p-5 sm:p-6 text-white">
               <p className="font-display text-lg sm:text-xl font-extrabold leading-snug">
-                قرعة حرف 4 ثوانٍ · 120 ثانية للكتابة · اعتماد المضيف
+                قدامك 120 ثانية للكتابة او الاوتوبيس هيسيبك ويمشي 😄
               </p>
               <p className="mt-1 text-xs sm:text-sm text-slate-200">
                 10 نقاط للإجابة الفريدة · 5 نقاط للإجابة المكررة · 0 للمرفوضة أو الفارغة
