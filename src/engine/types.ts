@@ -92,6 +92,7 @@ export interface RoundScoreResult {
   scoredAt: number;
   endedByPlayerId?: string | null;
   endReason?: RoundEndReason | null;
+  endedRemainingSec?: number | null;
   evaluatedAnswers: Record<string, EvaluatedAnswer>;
   playerSummaries: RoundPlayerSummary[];
 }
@@ -197,7 +198,7 @@ export interface ChallengeMatchState {
   history: ChallengeHistoryEntry[];
 }
 
-export type MatchTitleId = 'fast' | 'knowledge' | 'bluffer';
+export type MatchTitleId = 'fast' | 'joker' | 'bluffer' | 'carbon' | 'sleepy';
 
 export interface MatchTitleWinner {
   playerId: string;

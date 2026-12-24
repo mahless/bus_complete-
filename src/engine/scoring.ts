@@ -167,12 +167,25 @@ export function scoreRound(params: {
       return b.uniqueCount - a.uniqueCount;
     });
 
+  const fallbackDurationSec =
+    typeof round.endsAt === 'number' && typeof round.startedAt === 'number'
+      ? Math.max(0, Math.round((round.endsAt - round.startedAt) / 1000))
+      : 0;
+  const maxRoundSec = round.durationSec > 0 ? round.durationSec : fallbackDurationSec;
+  const endedRemainingSec =
+    round.endReason === 'autobus_complete' &&
+    typeof round.endsAt === 'number' &&
+    typeof round.lockedAt === 'number'
+      ? Math.max(0, Math.min(maxRoundSec || Number.MAX_SAFE_INTEGER, Math.round((round.endsAt - round.lockedAt) / 1000)))
+      : null;
+
   return {
     roundNumber: round.roundNumber,
     letter: round.letter,
     scoredAt,
     endedByPlayerId: round.endedByPlayerId,
     endReason: round.endReason,
+    endedRemainingSec,
     evaluatedAnswers,
     playerSummaries,
   };

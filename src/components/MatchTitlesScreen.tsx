@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Dices, Sparkles, Zap } from 'lucide-react';
+import { ArrowLeft, Brain, Copy, Dices, Moon, Sparkles, Zap } from 'lucide-react';
 import { MATCH_TITLES_META } from '../engine/matchTitles.ts';
 import type { MatchTitleId, MatchTitlesSummary } from '../engine/types.ts';
 import { PlayerAvatar } from './Avatars.tsx';
@@ -10,10 +10,12 @@ interface MatchTitlesScreenProps {
   onContinue: () => void;
 }
 
-const TITLE_ORDER: MatchTitleId[] = ['fast', 'knowledge', 'bluffer'];
+const LEGACY_KNOWLEDGE_META = {
+  name: 'دماغ الجوكر',
+};
 
-function getTitleVisuals(id: MatchTitleId) {
-  switch (id) {
+function getTitleVisuals(id: string) {
+  switch (id as MatchTitleId) {
     case 'fast':
       return {
         icon: Zap,
@@ -21,16 +23,14 @@ function getTitleVisuals(id: MatchTitleId) {
         accentText: 'text-amber-700',
         softBg: 'bg-amber-50/70',
         border: 'border-amber-300',
-        winnerPillBg: 'bg-amber-100/90 border-amber-300',
       };
-    case 'knowledge':
+    case 'joker':
       return {
-        icon: BookOpen,
+        icon: Brain,
         iconBg: 'bg-[#1D4ED8] text-white',
         accentText: 'text-[#1D4ED8]',
         softBg: 'bg-blue-50/70',
         border: 'border-blue-300',
-        winnerPillBg: 'bg-blue-100/80 border-blue-300',
       };
     case 'bluffer':
       return {
@@ -39,7 +39,30 @@ function getTitleVisuals(id: MatchTitleId) {
         accentText: 'text-rose-700',
         softBg: 'bg-rose-50/70',
         border: 'border-rose-300',
-        winnerPillBg: 'bg-rose-100/80 border-rose-300',
+      };
+    case 'carbon':
+      return {
+        icon: Copy,
+        iconBg: 'bg-teal-500 text-white',
+        accentText: 'text-teal-700',
+        softBg: 'bg-teal-50/70',
+        border: 'border-teal-300',
+      };
+    case 'sleepy':
+      return {
+        icon: Moon,
+        iconBg: 'bg-indigo-500 text-white',
+        accentText: 'text-indigo-700',
+        softBg: 'bg-indigo-50/70',
+        border: 'border-indigo-300',
+      };
+    default:
+      return {
+        icon: Brain,
+        iconBg: 'bg-[#1D4ED8] text-white',
+        accentText: 'text-[#1D4ED8]',
+        softBg: 'bg-blue-50/70',
+        border: 'border-blue-300',
       };
   }
 }
@@ -63,8 +86,8 @@ export const MatchTitlesScreen: React.FC<MatchTitlesScreenProps> = ({
     };
   }, [matchTitles.matchId]);
 
-  const titleById = new Map(matchTitles.titles.map((t) => [t.id, t]));
-  const iWonAny = matchTitles.titles.some((t) =>
+  const displayedTitles = matchTitles.titles.slice(0, 3);
+  const iWonAny = displayedTitles.some((t) =>
     t.winners.some((w) => w.playerId === currentPlayerId),
   );
 
@@ -91,11 +114,13 @@ export const MatchTitlesScreen: React.FC<MatchTitlesScreenProps> = ({
         )}
       </section>
 
-      {/* 3 Sequential Title Cards */}
+      {/* 3 Sequential Dynamic Title Cards */}
       <div className="flex flex-col gap-3.5 sm:gap-4 mb-6">
-        {TITLE_ORDER.map((id, idx) => {
-          const meta = MATCH_TITLES_META[id];
-          const result = titleById.get(id) ?? { id, winners: [] };
+        {displayedTitles.map((result, idx) => {
+          const id = result.id;
+          const meta =
+            MATCH_TITLES_META[id as MatchTitleId] ??
+            LEGACY_KNOWLEDGE_META;
           const visuals = getTitleVisuals(id);
           const Icon = visuals.icon;
           const isRevealed = revealedCount > idx;
@@ -104,7 +129,7 @@ export const MatchTitlesScreen: React.FC<MatchTitlesScreenProps> = ({
 
           return (
             <article
-              key={id}
+              key={`${id}-${idx}`}
               data-testid={`match-title-card-${id}`}
               data-revealed={isRevealed ? 'true' : 'false'}
               data-is-my-win={isMyWin ? 'true' : 'false'}
