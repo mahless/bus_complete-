@@ -48,7 +48,7 @@ import {
   makeAnswerKey,
   validateVoteAttempt,
 } from '../engine/voting.ts';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { auth, db, handleFirestoreError, OperationType } from './firebase.ts';
 import type { ConnectionState } from './realtimeClient.ts';
 import {
   buildInitialActivityLogData,
@@ -1546,33 +1546,74 @@ export async function leaveFirestoreLiveRoom(
   }
 }
 
+function mapLiveRoomSnapshot(
+  docs: Array<{ id: string; data: () => unknown }>,
+  uid: string,
+): ActiveRoomSummary[] {
+  const items: ActiveRoomSummary[] = [];
+  for (const d of docs) {
+    const data = d.data() as LiveRoomDoc;
+    const parsed = parseState(data);
+    items.push({
+      code: data.code || d.id,
+      phase: data.phase || parsed?.phase || 'lobby',
+      playerCount: Array.isArray(data.memberUids)
+        ? data.memberUids.length
+        : parsed?.players.length ?? 1,
+      isHost: data.hostUid === uid,
+      updatedAt: parsed?.updatedAt ?? Date.now(),
+      transport: 'firestore',
+    });
+  }
+  return items.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export async function listActiveFirestoreRooms(uid: string): Promise<ActiveRoomSummary[]> {
   try {
+    await auth.authStateReady();
+  } catch {
+    return [];
+  }
+
+  const currentUser = auth.currentUser;
+  if (!currentUser || !uid || currentUser.uid !== uid) {
+    return [];
+  }
+
+  const runQuery = async (forceRefreshToken: boolean): Promise<ActiveRoomSummary[]> => {
+    await currentUser.getIdToken(forceRefreshToken);
     const q = query(
       collection(db, 'liveRooms'),
-      where('memberUids', 'array-contains', uid),
+      where('memberUids', 'array-contains', currentUser.uid),
       limit(15),
     );
     const snap = await getDocs(q);
-    const items: ActiveRoomSummary[] = [];
-    for (const d of snap.docs) {
-      const data = d.data() as LiveRoomDoc;
-      const parsed = parseState(data);
-      items.push({
-        code: data.code || d.id,
-        phase: data.phase || parsed?.phase || 'lobby',
-        playerCount: Array.isArray(data.memberUids)
-          ? data.memberUids.length
-          : parsed?.players.length ?? 1,
-        isHost: data.hostUid === uid,
-        updatedAt: parsed?.updatedAt ?? Date.now(),
-        transport: 'firestore',
-      });
-    }
-    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+    return mapLiveRoomSnapshot(snap.docs, currentUser.uid);
+  };
+
+  try {
+    return await runQuery(false);
   } catch (error) {
-    console.error('Failed to list active Firestore liveRooms:', error);
-    return [];
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '').toLowerCase()
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        return await runQuery(true);
+      } catch (retryError) {
+        try {
+          handleFirestoreError(retryError, OperationType.LIST, 'liveRooms');
+        } catch {
+          return [];
+        }
+      }
+    }
+    try {
+      handleFirestoreError(error, OperationType.LIST, 'liveRooms');
+    } catch {
+      return [];
+    }
   }
 }
 

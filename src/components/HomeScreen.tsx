@@ -1,26 +1,22 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Bus,
-  Check,
   ChevronDown,
   Flag,
+  IdCard,
   KeyRound,
   Loader2,
   LogIn,
-  Pencil,
   PlusCircle,
   RotateCcw,
   Trophy,
 } from 'lucide-react';
-import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
+import type { SessionCredentials } from '../engine/types.ts';
 import { useRegisterBackOverlay } from '../hooks/useMobileBackNavigation.ts';
-import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
 import { CartoonBusIllustration } from './CartoonBusIllustration.tsx';
 
 interface HomeScreenProps {
-  profile: PlayerProfile;
-  onProfileChange: (next: PlayerProfile) => void;
   initialRoomCode?: string;
   savedSession: SessionCredentials | null;
   onCreateRoom: (totalRounds: number) => Promise<void>;
@@ -31,13 +27,13 @@ interface HomeScreenProps {
   errorMessage: string | null;
   errorNeedsRefresh?: boolean;
   errorNeedsSignIn?: boolean;
+  errorNeedsName?: boolean;
+  onOpenPlayerCard?: () => void;
   onSignInAndContinue?: () => void;
   onClearError: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
-  profile,
-  onProfileChange,
   initialRoomCode = '',
   savedSession,
   onCreateRoom,
@@ -48,51 +44,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   errorMessage,
   errorNeedsRefresh = false,
   errorNeedsSignIn = false,
+  errorNeedsName = false,
+  onOpenPlayerCard,
   onSignInAndContinue,
   onClearError,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [totalRounds, setTotalRounds] = useState<number>(5);
-  const [isNameConfirmed, setIsNameConfirmed] = useState<boolean>(() => profile.name.trim().length > 0);
-  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isRoundsPickerOpen, setIsRoundsPickerOpen] = useState(false);
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
-  const selectedAvatar = AVATAR_OPTIONS.find((opt) => opt.id === profile.avatarId) ?? AVATAR_OPTIONS[0];
 
   // Register collapsible pickers so mobile Back closes them before exiting
-  useRegisterBackOverlay(isAvatarPickerOpen, () => setIsAvatarPickerOpen(false));
   useRegisterBackOverlay(isRoundsPickerOpen, () => setIsRoundsPickerOpen(false));
-
-  const handleConfirmName = () => {
-    const trimmed = profile.name.trim();
-    if (!trimmed) return;
-    if (trimmed !== profile.name) {
-      onProfileChange({ ...profile, name: trimmed });
-    }
-    setIsNameConfirmed(true);
-    nameInputRef.current?.blur();
-    if (errorMessage) onClearError();
-  };
-
-  const handleEditName = () => {
-    setIsNameConfirmed(false);
-    window.requestAnimationFrame(() => {
-      const el = nameInputRef.current;
-      if (el) {
-        el.focus();
-        el.select();
-      }
-    });
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loadingAction !== null) return;
     onClearError();
-    if (profile.name.trim().length > 0) {
-      setIsNameConfirmed(true);
-    }
     if (mode === 'create') {
       await onCreateRoom(totalRounds);
     } else {
@@ -145,8 +113,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* Main Balanced Game Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
-        {/* Right Column (RTL Primary): Game Emblem + Entry Tabs + Player Controls + Main CTA */}
-        <section className="lg:col-span-6 flex flex-col justify-between game-card rounded-3xl p-4 sm:p-7">
+        {/* Right Column (RTL Primary): Game Emblem + Entry Tabs + Main CTA */}
+        <section className="lg:col-span-6 flex flex-col justify-center game-card rounded-3xl p-4 sm:p-7">
           <div>
             {/* Playful Game Logo Lockup (replaces plain repeated text title) */}
             <div className="flex flex-col items-center text-center">
@@ -205,115 +173,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              {/* Game-Element Player Bar: Avatar Selector + Name Tag */}
-              <div className="space-y-2.5 rounded-2xl bg-[#EFF6FF] border-2 border-[#0F1D36] p-3">
-                <p className="text-xs font-extrabold text-[#163A9E]">بطاقة اللاعب</p>
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsRoundsPickerOpen(false);
-                      setIsAvatarPickerOpen((prev) => !prev);
-                    }}
-                    aria-expanded={isAvatarPickerOpen}
-                    aria-controls="avatar-picker-panel"
-                    aria-label={`تغيير الصورة الرمزية (الحالية: ${selectedAvatar.label})`}
-                    title="تغيير الشخصية"
-                    className={`shrink-0 inline-flex items-center gap-1 h-[50px] ps-1.5 pe-2 rounded-2xl game-btn cursor-pointer ${
-                      isAvatarPickerOpen ? 'bg-[#FEF3C7]' : 'bg-white'
-                    }`}
-                  >
-                    <PlayerAvatar avatarId={profile.avatarId} size={36} />
-                    <ChevronDown
-                      className={`w-4 h-4 shrink-0 text-[#0F1D36] transition-transform duration-150 ${
-                        isAvatarPickerOpen ? 'rotate-180' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
-
-                  {isNameConfirmed ? (
-                    <button
-                      type="button"
-                      onClick={handleEditName}
-                      aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
-                      title="اضغط لتعديل الاسم"
-                      className="inline-flex w-fit max-w-full min-w-0 min-h-[50px] px-4 py-1.5 rounded-2xl game-btn game-btn-blue font-display font-extrabold text-sm sm:text-base items-center justify-center gap-2"
-                    >
-                      <span className="truncate">{profile.name.trim()}</span>
-                      <Pencil className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <input
-                        ref={nameInputRef}
-                        id="player-name-input"
-                        type="text"
-                        required
-                        maxLength={24}
-                        autoComplete="nickname"
-                        aria-label="اسم اللاعب"
-                        placeholder="اكتب اسمك..."
-                        value={profile.name}
-                        onChange={(e) => {
-                          onProfileChange({ ...profile, name: e.target.value });
-                          if (errorMessage) onClearError();
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            handleConfirmName();
-                          }
-                        }}
-                        className="flex-1 min-w-0 min-h-[50px] px-3.5 rounded-2xl border-[2.5px] border-[#0F1D36] bg-white text-sm sm:text-base font-bold text-[#0F1D36] placeholder:text-[#263A5C]/50 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleConfirmName}
-                        disabled={profile.name.trim().length === 0}
-                        aria-label="تم"
-                        title="تم"
-                        className="shrink-0 inline-flex items-center justify-center w-[50px] h-[50px] rounded-2xl game-btn game-btn-amber"
-                      >
-                        <Check className="w-5 h-5 stroke-[3]" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {isAvatarPickerOpen && (
-                  <div
-                    id="avatar-picker-panel"
-                    className="rounded-2xl border-2 border-[#0F1D36] bg-white p-2 grid grid-cols-3 sm:grid-cols-6 gap-1.5 animate-pop-in"
-                  >
-                    {AVATAR_OPTIONS.map((opt) => {
-                      const selected = profile.avatarId === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            onProfileChange({ ...profile, avatarId: opt.id as AvatarId });
-                            setIsAvatarPickerOpen(false);
-                          }}
-                          aria-label={`اختيار صورة ${opt.label}`}
-                          aria-pressed={selected}
-                          className={`flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-xl border-2 transition-colors min-h-[64px] min-w-0 cursor-pointer ${
-                            selected
-                              ? 'border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36]'
-                              : 'border-[#DBEAFE] bg-[#EFF6FF]/60 hover:border-[#1D4ED8]'
-                          }`}
-                        >
-                          <PlayerAvatar avatarId={opt.id} size={36} />
-                          <span className="text-[11px] font-extrabold text-[#0F1D36] leading-tight whitespace-nowrap">
-                            {opt.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
 
               {/* Join Room Ticket Input */}
               {mode === 'join' && (
@@ -342,13 +201,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div
                   role="alert"
                   className={`rounded-2xl px-4 py-3 text-sm font-extrabold flex flex-wrap items-center justify-between gap-2.5 border-[2.5px] ${
-                    errorNeedsSignIn
+                    errorNeedsSignIn || errorNeedsName
                       ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F1D36]'
                       : 'bg-[#FEE2E2] border-[#DC2626] text-[#991B1B]'
                   }`}
                 >
                   <span>{errorMessage}</span>
-                  {errorNeedsSignIn && onSignInAndContinue ? (
+                  {errorNeedsName && onOpenPlayerCard ? (
+                    <button
+                      type="button"
+                      onClick={onOpenPlayerCard}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl game-btn game-btn-blue text-xs font-extrabold whitespace-nowrap shrink-0"
+                    >
+                      <IdCard className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
+                      <span>فتح بطاقة اللاعب</span>
+                    </button>
+                  ) : errorNeedsSignIn && onSignInAndContinue ? (
                     <button
                       type="button"
                       onClick={onSignInAndContinue}
@@ -379,7 +247,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setIsAvatarPickerOpen(false);
                         setIsRoundsPickerOpen((prev) => !prev);
                       }}
                       aria-expanded={isRoundsPickerOpen}

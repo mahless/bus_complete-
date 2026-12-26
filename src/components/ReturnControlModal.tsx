@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -6,21 +6,30 @@ import {
   Copy,
   DoorOpen,
   History,
+  IdCard,
+  LayoutGrid,
   Loader2,
   LogIn,
   LogOut,
   RefreshCw,
+  Settings,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { PublicRoomState, SessionCredentials } from '../engine/types.ts';
+import type { AvatarId, PlayerProfile, PublicRoomState, SessionCredentials } from '../engine/types.ts';
 import type { ActiveRoomSummary } from '../services/firestoreRoomClient.ts';
 import type { RoomActivityLogEntry, RoomActivityPhase } from '../services/roomActivityLog.ts';
+import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
+
+type SettingsTab = 'rooms' | 'player';
 
 interface ReturnControlModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: SettingsTab;
+  profile: PlayerProfile;
+  onProfileChange: (next: PlayerProfile) => void;
   activeRoom: PublicRoomState | null;
   savedSession: SessionCredentials | null;
   isViewingRoom: boolean;
@@ -83,6 +92,9 @@ function formatArabicDateTime(ms: number): string {
 export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
   isOpen,
   onClose,
+  initialTab = 'player',
+  profile,
+  onProfileChange,
   activeRoom,
   savedSession,
   isViewingRoom,
@@ -111,11 +123,32 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
   onDeleteActivityLog,
   onClearActivityLogs,
 }) => {
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [nameSaved, setNameSaved] = useState(false);
   const [activityFilter, setActivityFilter] = useState<'all' | 'without_me'>('all');
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+      setNameSaved(false);
+    }
+  }, [isOpen, initialTab]);
+
   if (!isOpen) return null;
+
+  const selectedAvatar = AVATAR_OPTIONS.find((opt) => opt.id === profile.avatarId) ?? AVATAR_OPTIONS[0];
+
+  const handleSaveName = () => {
+    const trimmed = profile.name.trim();
+    if (!trimmed) return;
+    if (trimmed !== profile.name) {
+      onProfileChange({ ...profile, name: trimmed });
+    }
+    setNameSaved(true);
+    setTimeout(() => setNameSaved(false), 1800);
+  };
 
   const withoutOwnerLogs = ownerUid
     ? activityLogs.filter((entry) => !entry.memberUids.includes(ownerUid))
@@ -150,26 +183,170 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b-[2.5px] border-[#0F1D36] bg-[#1D4ED8] text-white">
-          <div>
-            <h2 id="return-modal-title" className="font-display text-lg font-extrabold">
-              إدارة الغرف
-            </h2>
-            <p className="text-xs font-bold text-[#DBEAFE] mt-0.5">
-              غرفتك النشطة والغرف المفتوحة وحسابك
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBBF24] border-2 border-[#0F1D36] shadow-[0_2px_0_#0F1D36] text-[#0F1D36]">
+              <Settings className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="return-modal-title" className="font-display text-lg font-extrabold leading-[1.3]">
+                إعدادات
+              </h2>
+              <p className="text-xs font-bold text-[#DBEAFE] truncate">
+                بطاقة اللاعب والغرف
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl game-btn game-btn-white text-[#0F1D36]"
+            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl game-btn game-btn-white text-[#0F1D36] shrink-0"
           >
             <X className="w-5 h-5 stroke-[2.8]" />
           </button>
         </div>
 
+        {/* Segmented Tabs: Rooms & Player Card */}
+        <div className="px-4 pt-3 pb-2 bg-[#F5F7FA] border-b-2 border-[#DBEAFE]">
+          <div
+            role="tablist"
+            aria-label="تبويبات الإعدادات"
+            className="p-1 rounded-2xl bg-[#DBEAFE] border-[2.5px] border-[#0F1D36] grid grid-cols-2 gap-1.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'player'}
+              onClick={() => setActiveTab('player')}
+              className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'player'
+                  ? 'bg-[#1D4ED8] text-white border-2 border-[#0F1D36] shadow-[0_2px_0_#0F1D36]'
+                  : 'bg-transparent text-[#0F1D36] hover:bg-white/60 border-2 border-transparent'
+              }`}
+            >
+              <IdCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>بطاقة اللاعب</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rooms'}
+              onClick={() => setActiveTab('rooms')}
+              className={`min-h-[42px] px-2.5 rounded-xl text-xs sm:text-sm font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'rooms'
+                  ? 'bg-[#1D4ED8] text-white border-2 border-[#0F1D36] shadow-[0_2px_0_#0F1D36]'
+                  : 'bg-transparent text-[#0F1D36] hover:bg-white/60 border-2 border-transparent'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>الغرف</span>
+            </button>
+          </div>
+        </div>
+
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-5 pb-safe space-y-5 bg-[#F5F7FA]">
+          {activeTab === 'player' ? (
+            <div role="tabpanel" aria-label="بطاقة اللاعب" className="space-y-4">
+              {/* Live Player Card Preview */}
+              <div className="rounded-2xl border-[2.5px] border-[#0F1D36] bg-[#FEF3C7] shadow-[0_4px_0_#0F1D36] p-4 flex items-center gap-3.5">
+                <div className="shrink-0 rounded-2xl bg-white border-2 border-[#0F1D36] p-1 shadow-[0_2px_0_#0F1D36]">
+                  <PlayerAvatar avatarId={profile.avatarId} size={56} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-extrabold text-[#163A9E]">بطاقتك داخل اللعبة</p>
+                  <p className="font-display text-lg font-extrabold text-[#0F1D36] truncate mt-0.5">
+                    {profile.name.trim() || 'لاعب جديد'}
+                  </p>
+                  <p className="text-xs font-bold text-[#263A5C]">
+                    الشخصية: {selectedAvatar.label}
+                  </p>
+                </div>
+              </div>
+
+              {/* Name Editor */}
+              <div className="rounded-2xl border-2 border-[#0F1D36] bg-white p-4 space-y-2.5 shadow-[0_3px_0_rgba(15,29,54,0.12)]">
+                <label
+                  htmlFor="settings-player-name-input"
+                  className="block text-xs font-extrabold text-[#163A9E]"
+                >
+                  اسم اللاعب
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="settings-player-name-input"
+                    type="text"
+                    maxLength={24}
+                    autoComplete="nickname"
+                    placeholder="اكتب اسمك..."
+                    value={profile.name}
+                    onChange={(e) => {
+                      onProfileChange({ ...profile, name: e.target.value });
+                      if (nameSaved) setNameSaved(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleSaveName();
+                      }
+                    }}
+                    className="flex-1 min-w-0 min-h-[46px] px-3.5 rounded-xl border-[2.5px] border-[#0F1D36] bg-[#F5F7FA] text-sm sm:text-base font-bold text-[#0F1D36] placeholder:text-[#263A5C]/45 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveName}
+                    disabled={profile.name.trim().length === 0}
+                    className="shrink-0 min-h-[46px] px-4 rounded-xl game-btn game-btn-amber font-display font-extrabold text-sm inline-flex items-center gap-1.5"
+                  >
+                    {nameSaved ? (
+                      <>
+                        <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
+                        <span>تم</span>
+                      </>
+                    ) : (
+                      <span>حفظ</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Avatar Selector */}
+              <div className="rounded-2xl border-2 border-[#0F1D36] bg-white p-4 space-y-2.5 shadow-[0_3px_0_rgba(15,29,54,0.12)]">
+                <p className="text-xs font-extrabold text-[#163A9E]">اختر الشخصية</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {AVATAR_OPTIONS.map((opt) => {
+                    const selected = profile.avatarId === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onProfileChange({ ...profile, avatarId: opt.id as AvatarId });
+                        }}
+                        aria-label={`اختيار صورة ${opt.label}`}
+                        aria-pressed={selected}
+                        className={`flex flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 rounded-2xl border-2 transition-colors min-h-[76px] cursor-pointer ${
+                          selected
+                            ? 'border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36]'
+                            : 'border-[#DBEAFE] bg-[#EFF6FF]/60 hover:border-[#1D4ED8]'
+                        }`}
+                      >
+                        <PlayerAvatar avatarId={opt.id} size={40} />
+                        <span className="text-[11px] font-extrabold text-[#0F1D36] leading-tight whitespace-nowrap">
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="text-center text-xs font-bold text-[#263A5C]">
+                تُحفظ التعديلات تلقائيًا وتظهر عند إنشاء غرفة أو الانضمام إليها.
+              </p>
+            </div>
+          ) : (
+            <div role="tabpanel" aria-label="الغرف" className="space-y-5">
           {/* Active Room Ticket Section */}
           <section aria-label="الغرفة النشطة">
             <div className="flex items-center justify-between mb-2">
@@ -590,6 +767,8 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
               </button>
             )}
           </section>
+            </div>
+          )}
         </div>
       </div>
     </div>

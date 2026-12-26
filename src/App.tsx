@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { LayoutGrid, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { RefreshCw, Settings, Volume2, VolumeX } from 'lucide-react';
 import type {
   Category,
   PlayerProfile,
@@ -125,6 +125,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorNeedsRefresh, setErrorNeedsRefresh] = useState(false);
   const [errorNeedsSignIn, setErrorNeedsSignIn] = useState(false);
+  const [errorNeedsName, setErrorNeedsName] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     const enabled = loadSoundEnabled();
@@ -136,6 +137,7 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
+  const [settingsModalTab, setSettingsModalTab] = useState<'rooms' | 'player'>('player');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [deletingRoomCode, setDeletingRoomCode] = useState<string | null>(null);
@@ -578,7 +580,7 @@ export default function App() {
     setRoomsLoading(true);
     try {
       const merged = new Map<string, ActiveRoomSummary>();
-      const signedInUser = cloudUserRef.current;
+      const signedInUser = auth.currentUser;
 
       // 1. Load live Firestore rooms the signed-in user belongs to
       if (signedInUser) {
@@ -696,7 +698,8 @@ export default function App() {
     }
   };
 
-  const handleOpenReturnModal = () => {
+  const handleOpenReturnModal = (tab: 'rooms' | 'player' = 'player') => {
+    setSettingsModalTab(tab);
     setShowReturnModal(true);
     void fetchActiveRooms();
     if (isOwnerAdminEmail(cloudUserRef.current?.email, cloudUserRef.current?.isAnonymous)) {
@@ -719,6 +722,7 @@ export default function App() {
       }
       setShowReturnModal(false);
       setActiveRooms([]);
+      cloudUserRef.current = null;
       await signOutFromGoogle();
       showToast('تم تسجيل الخروج بنجاح.');
     } catch {
@@ -864,15 +868,17 @@ export default function App() {
   const handleCreateRoom = async (totalRounds: number) => {
     const trimmedName = profile.name.trim();
     if (!trimmedName) {
-      setErrorMessage('يرجى إدخال اسمك أولًا.');
+      setErrorMessage('يرجى إدخال اسمك من بطاقة اللاعب أولًا.');
       setErrorNeedsRefresh(false);
       setErrorNeedsSignIn(false);
+      setErrorNeedsName(true);
       return;
     }
     setLoadingAction('create');
     setErrorMessage(null);
     setErrorNeedsRefresh(false);
     setErrorNeedsSignIn(false);
+    setErrorNeedsName(false);
     try {
       const result = await apiJson<{
         room: PublicRoomState;
@@ -953,21 +959,24 @@ export default function App() {
     const trimmedName = profile.name.trim();
     const cleanCode = code.trim().toUpperCase();
     if (!trimmedName) {
-      setErrorMessage('يرجى إدخال اسمك أولًا.');
+      setErrorMessage('يرجى إدخال اسمك من بطاقة اللاعب أولًا.');
       setErrorNeedsRefresh(false);
       setErrorNeedsSignIn(false);
+      setErrorNeedsName(true);
       return;
     }
     if (!cleanCode) {
       setErrorMessage('أدخل رمز الغرفة للانضمام.');
       setErrorNeedsRefresh(false);
       setErrorNeedsSignIn(false);
+      setErrorNeedsName(false);
       return;
     }
     setLoadingAction('join');
     setErrorMessage(null);
     setErrorNeedsRefresh(false);
     setErrorNeedsSignIn(false);
+    setErrorNeedsName(false);
     try {
       const result = await apiJson<{
         room: PublicRoomState;
@@ -990,7 +999,7 @@ export default function App() {
           let activeUser = cloudUserRef.current;
           const definitelyNoExpress =
             result.status !== 404 || result.needsRefresh || result.error.startsWith('حدث خطأ من الخادم');
-          if (!activeUser && definitelyNoExpress) {
+          if (!activeUser) {
             try {
               const guestCred = await signInAsGuest();
               activeUser = guestCred.user;
@@ -998,7 +1007,7 @@ export default function App() {
               setCloudUser(activeUser);
               showToast('تم الدخول السريع كضيف — استمتع باللعب!');
             } catch {
-              // Fall back cleanly to Google sign-in prompt if Anonymous Auth is disabled in Firebase Console
+              // Fall back cleanly if Anonymous Auth is disabled in Firebase Console
             }
           }
           if (activeUser) {
@@ -1438,12 +1447,12 @@ export default function App() {
 
             <button
               type="button"
-              onClick={handleOpenReturnModal}
-              aria-label="الغرف وإدارة الجلسة والحساب"
+              onClick={() => handleOpenReturnModal('player')}
+              aria-label="إعدادات"
               className="relative inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl game-btn game-btn-white text-xs sm:text-sm font-display font-extrabold whitespace-nowrap shrink-0"
             >
-              <LayoutGrid className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
-              <span>الغرف</span>
+              <Settings className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+              <span>إعدادات</span>
               {(room || savedSession) && (
                 <span
                   aria-hidden="true"
@@ -1461,8 +1470,6 @@ export default function App() {
       <main className="flex-1 flex flex-col main-with-header">
         {(view === 'home' || (view === 'room' && (!room || !activeCreds))) && (
           <HomeScreen
-            profile={profile}
-            onProfileChange={handleProfileChange}
             initialRoomCode={initialRoomCode}
             savedSession={savedSession}
             onCreateRoom={handleCreateRoom}
@@ -1473,11 +1480,18 @@ export default function App() {
             errorMessage={errorMessage}
             errorNeedsRefresh={errorNeedsRefresh}
             errorNeedsSignIn={errorNeedsSignIn}
+            errorNeedsName={errorNeedsName}
+            onOpenPlayerCard={() => {
+              setErrorMessage(null);
+              setErrorNeedsName(false);
+              handleOpenReturnModal('player');
+            }}
             onSignInAndContinue={() => void handleSignInAndContinue()}
             onClearError={() => {
               setErrorMessage(null);
               setErrorNeedsRefresh(false);
               setErrorNeedsSignIn(false);
+              setErrorNeedsName(false);
               pendingCloudActionRef.current = null;
             }}
           />
@@ -1630,10 +1644,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Return & Room Management Modal (opened via Header «عودة» button) */}
+      {/* Settings Modal: Rooms & Player Card tabs (opened via Header «إعدادات» button) */}
       <ReturnControlModal
         isOpen={showReturnModal}
         onClose={() => setShowReturnModal(false)}
+        initialTab={settingsModalTab}
+        profile={profile}
+        onProfileChange={handleProfileChange}
         activeRoom={room}
         savedSession={savedSession}
         isViewingRoom={view === 'room' && Boolean(room && activeCreds)}
