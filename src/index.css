@@ -2,9 +2,46 @@
 
 @layer base {
   :root {
-    --font-display: 'Cairo', system-ui, -apple-system, sans-serif;
-    --font-body: 'Tajawal', system-ui, -apple-system, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    /* Official Palette — strictly extracted & computed from /public/icon.svg */
+    --bus-blue: #1D4ED8;
+    --bus-blue-dark: #163A9E;
+    --bus-blue-deep: #112D7C;
+    --bus-blue-light: #DBEAFE;
+    --bus-blue-soft: #EFF6FF;
+    --bus-blue-sky: #93C5FD;
+    --bus-blue-rim: #BFDBFE;
+
+    --bus-navy: #0F1D36;
+    --bus-navy-soft: #263A5C;
+
+    --bus-amber: #F59E0B;
+    --bus-amber-bright: #FBBF24;
+    --bus-amber-dark: #D97706;
+    --bus-amber-soft: #FEF3C7;
+    --bus-amber-pale: #FFFBEB;
+
+    --bus-white: #FFFFFF;
+    --bus-canvas: #F5F7FA;
+
+    /* Semantic ONLY for Approved / Rejected states (always paired with icon/label) */
+    --bus-approved: #15803D;
+    --bus-approved-bg: #DCFCE7;
+    --bus-approved-ink: #166534;
+    --bus-rejected: #DC2626;
+    --bus-rejected-bg: #FEE2E2;
+    --bus-rejected-ink: #991B1B;
+
+    /* Typography — bundled locally via @fontsource/baloo-bhaijaan-2 */
+    --font-display: 'Baloo Bhaijaan 2', system-ui, -apple-system, sans-serif;
+    --font-body: 'Baloo Bhaijaan 2', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Baloo Bhaijaan 2', ui-monospace, SFMono-Regular, monospace;
+
+    /* Safe Area Insets */
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --header-height: 3.75rem;
   }
 
   html {
@@ -12,9 +49,29 @@
     font-size: 16px;
     direction: rtl;
     scroll-behavior: smooth;
+    overscroll-behavior-y: none;
+    background-color: var(--bus-blue);
     -webkit-text-size-adjust: 100%;
     -moz-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overscroll-behavior-y: none;
+    background-color: var(--bus-canvas);
+    color: var(--bus-navy);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Keep text inputs and editable fields selectable and comfortable */
+  input,
+  textarea,
+  [contenteditable="true"],
+  .selectable-text {
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   body,
@@ -56,101 +113,228 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  button,
+  input {
+    touch-action: manipulation;
+  }
 }
 
+/* Font-zoom-lock support for arbitrary sizes used in the app */
 html[data-font-zoom-locked="true"] .text-\[10px\] {
   font-size: calc(10px * var(--app-font-scale, 1));
 }
-
 html[data-font-zoom-locked="true"] .text-\[11px\] {
   font-size: calc(11px * var(--app-font-scale, 1));
 }
-
 html[data-font-zoom-locked="true"] .text-\[15px\] {
   font-size: calc(15px * var(--app-font-scale, 1));
 }
-
 html[data-font-zoom-locked="true"] .text-\[26px\] {
   font-size: calc(26px * var(--app-font-scale, 1));
 }
-
 @media (min-width: 640px) {
   html[data-font-zoom-locked="true"] .sm\:text-\[11px\] {
     font-size: calc(11px * var(--app-font-scale, 1));
   }
-
   html[data-font-zoom-locked="true"] .sm\:text-xs {
     font-size: var(--text-xs);
   }
-
   html[data-font-zoom-locked="true"] .sm\:text-xl {
     font-size: var(--text-xl);
   }
-
   html[data-font-zoom-locked="true"] .sm\:text-\[32px\] {
     font-size: calc(32px * var(--app-font-scale, 1));
   }
 }
 
-/* Subtle architectural grid canvas matching modern board-game & transit ticket aesthetic */
+/* 2D Cartoon Bus Canvas Background — subtle road-ticket dot & soft blue tint */
 .bg-canvas-grid {
-  background-color: #F5F7FA;
-  background-image: radial-gradient(rgba(15, 29, 54, 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-color: #EFF6FF;
+  background-image:
+    radial-gradient(rgba(29, 78, 216, 0.11) 1.5px, transparent 1.5px),
+    linear-gradient(180deg, #DBEAFE 0%, #EFF6FF 180px, #F5F7FA 100%);
+  background-size: 26px 26px, 100% 100%;
+  background-repeat: repeat, no-repeat;
 }
 
-/* Tactile ticket-card surface with crisp hairline border and subtle depth */
-.ticket-surface {
-  background-color: #FFFFFF;
-  border: 1.5px solid rgba(15, 29, 54, 0.14);
-  box-shadow: 0 2px 0 rgba(15, 29, 54, 0.08);
+/* Header with safe-area padding & crisp solid cartoon bottom rim */
+.game-header {
+  padding-top: var(--safe-top);
+  height: calc(var(--header-height) + var(--safe-top));
+  background: linear-gradient(180deg, #2563EB 0%, #1D4ED8 100%);
+  border-bottom: 3px solid var(--bus-navy);
+  box-shadow: 0 3px 0 rgba(15, 29, 54, 0.14);
+}
+
+.main-with-header {
+  padding-top: calc(var(--header-height) + var(--safe-top));
+  padding-bottom: var(--safe-bottom);
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, var(--safe-bottom));
+}
+
+.bottom-safe-bar {
+  padding-bottom: max(0.75rem, var(--safe-bottom));
+}
+
+/* Unified 2D Cartoon Card Surface */
+.ticket-surface,
+.game-card {
+  background-color: var(--bus-white);
+  border: 2.5px solid var(--bus-navy);
+  box-shadow: 0 4px 0 rgba(15, 29, 54, 0.16);
   contain: layout style;
 }
 
-button,
-input {
-  touch-action: manipulation;
+/* Perforated Bus Ticket Card (used for room codes & key banners) */
+.game-ticket {
+  position: relative;
+  background-color: var(--bus-amber-soft);
+  border: 2.5px solid var(--bus-navy);
+  box-shadow: 0 5px 0 var(--bus-navy);
+  overflow: visible;
 }
 
-/* Tactile primary pressable button */
-.btn-tactile {
-  border: 1.5px solid #0F1D36;
-  box-shadow: 0 3px 0 #0F1D36;
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1),
-              background-color 140ms ease;
+.game-ticket::before,
+.game-ticket::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: var(--bus-white);
+  border: 2.5px solid var(--bus-navy);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
-.btn-tactile:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 #0F1D36;
+.game-ticket::before {
+  right: -11px;
+  clip-path: inset(0 50% 0 0);
 }
 
-.btn-tactile:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #0F1D36;
-}
-
-.btn-tactile:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  box-shadow: 0 1px 0 rgba(15, 29, 54, 0.25);
+.game-ticket::after {
+  left: -11px;
+  clip-path: inset(0 0 0 50%);
 }
 
 /* Perforated ticket divider */
 .ticket-divider {
-  border-top: 1.5px dashed rgba(15, 29, 54, 0.16);
+  border-top: 2px dashed rgba(15, 29, 54, 0.22);
 }
 
-/* Subtle entrance transition */
+/* Cartoon 3D Letter Cube / Tile */
+.game-cube {
+  background: linear-gradient(180deg, #2563EB 0%, #1D4ED8 100%);
+  border: 3px solid var(--bus-navy);
+  box-shadow: 0 5px 0 var(--bus-navy), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  color: var(--bus-white);
+}
+
+.game-cube-amber {
+  background: linear-gradient(180deg, #FBBF24 0%, #F59E0B 100%);
+  border: 3px solid var(--bus-navy);
+  box-shadow: 0 5px 0 var(--bus-navy), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  color: var(--bus-navy);
+}
+
+/* Tactile Road Stripe (subtle bus accent) */
+.game-road-strip {
+  background-color: var(--bus-navy);
+  background-image: repeating-linear-gradient(
+    90deg,
+    #FBBF24 0px,
+    #FBBF24 22px,
+    transparent 22px,
+    transparent 42px
+  );
+  background-size: 42px 3px;
+  background-position: center;
+  background-repeat: repeat-x;
+}
+
+/* Tactile Cartoon Game Buttons — thick navy border + solid bottom offset shadow + physical press */
+.btn-tactile,
+.game-btn {
+  border: 2.5px solid var(--bus-navy);
+  box-shadow: 0 4px 0 var(--bus-navy);
+  transition: transform 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              box-shadow 110ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              background-color 110ms ease;
+  cursor: pointer;
+}
+
+.btn-tactile:hover:not(:disabled),
+.game-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 var(--bus-navy);
+}
+
+.btn-tactile:active:not(:disabled),
+.game-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--bus-navy);
+}
+
+.btn-tactile:disabled,
+.game-btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: 0 2px 0 rgba(15, 29, 54, 0.45);
+}
+
+.game-btn-amber {
+  background: linear-gradient(180deg, #FBBF24 0%, #F59E0B 100%);
+  color: var(--bus-navy);
+}
+
+.game-btn-amber:hover:not(:disabled) {
+  background: linear-gradient(180deg, #FCD34D 0%, #F59E0B 100%);
+}
+
+.game-btn-blue {
+  background: linear-gradient(180deg, #2563EB 0%, #1D4ED8 100%);
+  color: var(--bus-white);
+}
+
+.game-btn-blue:hover:not(:disabled) {
+  background: linear-gradient(180deg, #1D4ED8 0%, #163A9E 100%);
+}
+
+.game-btn-white {
+  background-color: var(--bus-white);
+  color: var(--bus-navy);
+}
+
+.game-btn-white:hover:not(:disabled) {
+  background-color: var(--bus-blue-soft);
+}
+
+.game-btn-navy {
+  background-color: var(--bus-navy);
+  color: var(--bus-white);
+}
+
+/* Soft cartoon badge (no pill clutter — rounded-xl blocks with crisp navy outline) */
+.game-badge {
+  border: 2px solid var(--bus-navy);
+  box-shadow: 0 2px 0 rgba(15, 29, 54, 0.16);
+}
+
+/* Short compositor-only entrance transitions */
 @keyframes viewEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -158,11 +342,99 @@ input {
   animation: viewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-view-enter {
-    animation: none;
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(8px);
   }
-  .btn-tactile {
-    transition: none;
+  70% {
+    opacity: 1;
+    transform: scale(1.03) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes podiumRise {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scaleY(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.animate-podium-rise {
+  transform-origin: bottom center;
+  animation: podiumRise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* One-shot brief confetti pieces for final winner celebration (strict palette, zero loop) */
+@keyframes confettiDrop {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -24px, 0) rotate(0deg) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cf-x, 16px), 170px, 0) rotate(var(--cf-rot, 240deg)) scale(0.85);
+  }
+}
+
+.confetti-piece {
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--bus-navy);
+  border-radius: 3px;
+  pointer-events: none;
+  animation: confettiDrop 1350ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes urgentPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+.animate-urgent-tick {
+  animation: urgentPulse 650ms ease-in-out infinite;
+}
+
+/* Game wordmark text shadow */
+.game-wordmark-shadow {
+  text-shadow: 0 3px 0 var(--bus-navy);
+}
+
+/* Respect reduced-motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  .animate-view-enter,
+  .animate-pop-in,
+  .animate-podium-rise,
+  .confetti-piece,
+  .animate-urgent-tick {
+    animation: none !important;
+  }
+  .btn-tactile,
+  .game-btn {
+    transition: none !important;
+  }
+  html {
+    scroll-behavior: auto;
   }
 }

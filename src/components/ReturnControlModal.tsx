@@ -138,46 +138,46 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0F1D36]/60 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0F1D36]/65 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="return-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border-t-2 sm:border-2 border-[#0F1D36] shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-md max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white border-t-[3px] sm:border-[3px] border-[#0F1D36] shadow-[0_8px_0_#0F1D36] overflow-hidden animate-pop-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-[#F8FAFC]">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b-[2.5px] border-[#0F1D36] bg-[#1D4ED8] text-white">
           <div>
-            <h2 id="return-modal-title" className="font-display text-lg font-extrabold text-[#0F1D36]">
+            <h2 id="return-modal-title" className="font-display text-lg font-extrabold">
               إدارة الغرف
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              تحكم بغرفتك النشطة والغرف المفتوحة وحسابك بسهولة
+            <p className="text-xs font-bold text-[#DBEAFE] mt-0.5">
+              غرفتك النشطة والغرف المفتوحة وحسابك
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق النافذة"
-            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:bg-slate-200/70 hover:text-[#0F1D36] transition-colors"
+            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl game-btn game-btn-white text-[#0F1D36]"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5 stroke-[2.8]" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Active Room Section */}
+        <div className="flex-1 overflow-y-auto p-5 pb-safe space-y-5 bg-[#F5F7FA]">
+          {/* Active Room Ticket Section */}
           <section aria-label="الغرفة النشطة">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-extrabold text-slate-500 tracking-wide">
+              <h3 className="text-xs font-extrabold text-[#163A9E]">
                 الغرفة النشطة
               </h3>
               {activeRoom && (
-                <span className="text-xs font-bold text-[#1D4ED8]">
+                <span className="text-xs font-extrabold text-[#0F1D36]">
                   {getPhaseLabel(activeRoom.phase)} · {activeRoom.players.length}{' '}
                   {activeRoom.players.length === 1 ? 'لاعب' : 'لاعبين'}
                 </span>
@@ -185,13 +185,13 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
             </div>
 
             {activeCode ? (
-              <div className="rounded-2xl border-2 border-[#1D4ED8]/25 bg-[#EFF6FF] p-4 space-y-3.5">
+              <div className="rounded-2xl border-[2.5px] border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36] p-4 space-y-3.5">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-slate-600">رمز الغرفة النشطة</p>
+                    <p className="text-xs font-extrabold text-[#0F1D36]">رمز الغرفة</p>
                     <p
                       data-testid="active-room-code"
-                      className="font-mono-num text-2xl font-black tracking-[0.18em] text-[#0F1D36] mt-0.5"
+                      className="font-mono-num text-2xl font-extrabold tracking-[0.18em] text-[#1D4ED8] mt-0.5 selectable-text"
                     >
                       {activeCode}
                     </p>
@@ -199,17 +199,17 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopyCode()}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-white border border-[#1D4ED8]/25 text-[#1D4ED8] hover:bg-blue-50 text-xs font-extrabold transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl game-btn game-btn-white text-xs font-extrabold"
                   >
                     {copiedCode ? (
                       <>
-                        <Check className="w-4 h-4 text-emerald-600" />
-                        <span className="text-emerald-700">تم النسخ</span>
+                        <Check className="w-4 h-4 text-[#15803D]" />
+                        <span className="text-[#166534]">تم النسخ</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-4 h-4" />
-                        <span>نسخ الرمز</span>
+                        <Copy className="w-4 h-4 text-[#1D4ED8]" />
+                        <span>نسخ</span>
                       </>
                     )}
                   </button>
@@ -220,7 +220,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     <button
                       type="button"
                       onClick={onReturnToActiveRoom}
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-sm font-extrabold btn-tactile"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-xl game-btn game-btn-blue text-sm font-extrabold"
                     >
                       <ArrowRight className="w-4 h-4" />
                       <span>العودة للغرفة</span>
@@ -230,36 +230,33 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                   <button
                     type="button"
                     onClick={onLeaveCurrentRoom}
-                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border border-amber-500/40 bg-amber-50 hover:bg-amber-100 text-amber-950 text-sm font-extrabold transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-xl game-btn bg-white text-[#0F1D36] hover:bg-[#EFF6FF] text-sm font-extrabold ${
                       isViewingRoom ? 'sm:col-span-2' : ''
                     }`}
                   >
-                    <DoorOpen className="w-4 h-4 shrink-0" />
+                    <DoorOpen className="w-4 h-4 shrink-0 text-[#163A9E]" />
                     <span>خروج من الغرفة</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  «خروج من الغرفة» يعيدك فورًا للصفحة الرئيسية لتتمكن من إنشاء غرفة جديدة أو الانضمام لغيرها.
-                </p>
               </div>
             ) : (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm text-slate-600">
-                لا توجد غرفة نشطة حاليًا. يمكنك إنشاء غرفة جديدة أو الانضمام برمز من الصفحة الرئيسية.
+              <div className="rounded-2xl border-2 border-dashed border-[#0F1D36]/30 bg-white px-4 py-4 text-center text-xs sm:text-sm font-bold text-[#263A5C]">
+                لا توجد غرفة نشطة حاليًا. أنشئ غرفة جديدة أو انضم برمز.
               </div>
             )}
           </section>
 
-          {/* Existing Active Rooms List with Delete (Disconnect All) */}
+          {/* Existing Active Rooms List */}
           <section aria-label="الغرف الموجودة">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-extrabold text-slate-500 tracking-wide">
+              <h3 className="text-xs font-extrabold text-[#163A9E]">
                 الغرف الموجودة ({activeRooms.length})
               </h3>
               <button
                 type="button"
                 onClick={onRefreshRooms}
                 disabled={roomsLoading}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline disabled:opacity-50"
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1D4ED8] hover:underline disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${roomsLoading ? 'animate-spin' : ''}`} />
                 <span>تحديث</span>
@@ -267,31 +264,31 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
             </div>
 
             {roomsLoading && activeRooms.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-center gap-2 text-sm text-slate-500">
+              <div className="rounded-2xl border-2 border-[#0F1D36]/20 bg-white p-4 flex items-center justify-center gap-2 text-sm font-bold text-[#263A5C]">
                 <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
-                <span>جاري تحميل الغرف الموجودة...</span>
+                <span>جارٍ تحميل الغرف...</span>
               </div>
             ) : activeRooms.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+              <div className="rounded-2xl border-2 border-dashed border-[#0F1D36]/25 bg-white p-4 text-center text-xs font-bold text-[#263A5C]">
                 لا توجد غرف مفتوحة حاليًا.
               </div>
             ) : (
-              <ul className="space-y-2">
+              <ul className="space-y-2.5">
                 {activeRooms.map((item) => {
                   const isCurrent = activeCode === item.code;
                   const isDeleting = deletingRoomCode === item.code;
                   return (
                     <li
                       key={`${item.transport}_${item.code}`}
-                      className={`flex items-center justify-between gap-2.5 rounded-xl border p-3 transition-colors ${
+                      className={`flex items-center justify-between gap-2.5 rounded-2xl border-2 border-[#0F1D36] p-3 ${
                         isCurrent
-                          ? 'border-[#1D4ED8]/40 bg-[#EFF6FF]/60'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'bg-[#DBEAFE] shadow-[0_3px_0_#1D4ED8]'
+                          : 'bg-white shadow-[0_3px_0_rgba(15,29,54,0.12)]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono-num font-black text-base text-[#0F1D36] tracking-wider">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono-num font-extrabold text-base text-[#0F1D36] tracking-wider">
                             {item.code}
                           </span>
                           {isCurrent && (
@@ -300,16 +297,16 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                             </span>
                           )}
                           {item.isHost && (
-                            <span className="text-[11px] font-bold text-amber-700">
-                              (مضيف)
+                            <span className="text-[11px] font-extrabold text-[#92400E] bg-[#FEF3C7] border border-[#0F1D36]/30 rounded-lg px-1.5 py-0.5">
+                              مضيف
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                        <div className="flex items-center gap-2 mt-0.5 text-xs font-bold text-[#263A5C]">
                           <span>{getPhaseLabel(item.phase)}</span>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1">
-                            <Users className="w-3.5 h-3.5" />
+                            <Users className="w-3.5 h-3.5 text-[#1D4ED8]" />
                             {item.playerCount} {item.playerCount === 1 ? 'لاعب' : 'لاعبين'}
                           </span>
                         </div>
@@ -321,7 +318,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                             type="button"
                             onClick={() => onEnterRoom(item)}
                             disabled={isDeleting}
-                            className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F1D36] text-xs font-extrabold transition-colors disabled:opacity-50"
+                            className="min-h-[38px] px-3.5 rounded-xl game-btn game-btn-blue text-xs font-extrabold"
                           >
                             دخول
                           </button>
@@ -340,7 +337,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                               ? 'حذف الغرفة وقطع الاتصال عن جميع اللاعبين تمامًا'
                               : 'مغادرة هذه الغرفة'
                           }
-                          className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors disabled:opacity-50"
+                          className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-xl border-2 border-[#0F1D36] bg-[#EFF6FF] hover:bg-[#0F1D36] text-[#0F1D36] hover:text-white transition-colors disabled:opacity-50"
                         >
                           {isDeleting ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -356,15 +353,15 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
             )}
 
             {activeRooms.some((r) => r.isHost) && (
-              <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">
-                الضغط على أيقونة الحذف بجوار أي غرفة تديرها يحذفها نهائيًا ويقطع الاتصال عن جميع اللاعبين فيها فورًا.
+              <p className="mt-2 text-[11px] font-bold text-[#263A5C] leading-relaxed">
+                أيقونة الحذف بجوار غرفتك تغلقها نهائيًا وتخرج كل اللاعبين فورًا.
               </p>
             )}
           </section>
 
           {/* Owner-Only Persistent Room Activity Log */}
           {isOwnerAdmin && (
-            <section aria-label="سجل الاستخدام" className="pt-3 border-t border-slate-200 space-y-2.5">
+            <section aria-label="سجل الاستخدام" className="pt-4 ticket-divider space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <History className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
@@ -378,7 +375,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                       type="button"
                       onClick={onRefreshActivityLogs}
                       disabled={activityLogsLoading}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline disabled:opacity-50"
+                      className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1D4ED8] hover:underline disabled:opacity-50"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${activityLogsLoading ? 'animate-spin' : ''}`} />
                       <span>تحديث</span>
@@ -389,7 +386,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                       type="button"
                       onClick={() => setConfirmClearLogs(true)}
                       disabled={clearingActivityLogs}
-                      className="text-xs font-bold text-red-600 hover:underline disabled:opacity-50"
+                      className="text-xs font-extrabold text-[#DC2626] hover:underline disabled:opacity-50"
                     >
                       مسح الكل
                     </button>
@@ -398,14 +395,14 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
               </div>
 
               {confirmClearLogs && onClearActivityLogs && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs">
-                  <span className="font-bold text-red-800">تأكيد مسح كل السجل؟</span>
+                <div className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#DC2626] bg-[#FEE2E2] px-3 py-2 text-xs">
+                  <span className="font-extrabold text-[#991B1B]">تأكيد مسح كل السجل؟</span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => setConfirmClearLogs(false)}
                       disabled={clearingActivityLogs}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#0F1D36] font-extrabold text-[#0F1D36]"
                     >
                       إلغاء
                     </button>
@@ -416,9 +413,9 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                         onClearActivityLogs();
                       }}
                       disabled={clearingActivityLogs}
-                      className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-lg bg-[#DC2626] text-white font-extrabold disabled:opacity-50"
                     >
-                      {clearingActivityLogs ? 'جاري المسح...' : 'مسح'}
+                      {clearingActivityLogs ? 'جارٍ المسح...' : 'مسح'}
                     </button>
                   </div>
                 </div>
@@ -430,10 +427,10 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     type="button"
                     onClick={() => setActivityFilter('all')}
                     aria-pressed={activityFilter === 'all'}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-colors ${
+                    className={`px-3 py-1 rounded-xl text-xs font-extrabold border-2 transition-colors ${
                       activityFilter === 'all'
-                        ? 'bg-[#0F1D36] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        ? 'bg-[#0F1D36] text-white border-[#0F1D36]'
+                        : 'bg-white text-[#0F1D36] border-[#0F1D36]/25'
                     }`}
                   >
                     الكل ({activityLogs.length})
@@ -442,10 +439,10 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     type="button"
                     onClick={() => setActivityFilter('without_me')}
                     aria-pressed={activityFilter === 'without_me'}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-colors ${
+                    className={`px-3 py-1 rounded-xl text-xs font-extrabold border-2 transition-colors ${
                       activityFilter === 'without_me'
-                        ? 'bg-amber-500 text-[#0F1D36]'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        ? 'bg-[#FBBF24] text-[#0F1D36] border-[#0F1D36]'
+                        : 'bg-white text-[#0F1D36] border-[#0F1D36]/25'
                     }`}
                   >
                     بدونك ({withoutOwnerLogs.length})
@@ -454,12 +451,12 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
               )}
 
               {activityLogsLoading && activityLogs.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <div className="rounded-2xl border-2 border-[#0F1D36]/20 bg-white p-4 flex items-center justify-center gap-2 text-xs font-bold text-[#263A5C]">
                   <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
-                  <span>جاري تحميل سجل الاستخدام...</span>
+                  <span>جارٍ تحميل السجل...</span>
                 </div>
               ) : visibleActivityLogs.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 text-center text-xs text-slate-500">
+                <div className="rounded-2xl border-2 border-dashed border-[#0F1D36]/25 bg-white p-3.5 text-center text-xs font-bold text-[#263A5C]">
                   {activityFilter === 'without_me'
                     ? 'لا توجد غرف استُخدمت بدونك حتى الآن.'
                     : 'لا توجد غرف مسجّلة في السجل حتى الآن.'}
@@ -474,24 +471,24 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     return (
                       <li
                         key={entry.roomCode}
-                        className={`rounded-xl border p-3 space-y-1.5 ${
+                        className={`rounded-2xl border-2 p-3 space-y-1 ${
                           playedWithoutOwner
-                            ? 'border-amber-300 bg-amber-50/60'
-                            : 'border-slate-200 bg-slate-50/60'
+                            ? 'border-[#D97706] bg-[#FEF3C7]'
+                            : 'border-[#0F1D36]/20 bg-white'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
-                              <span className="font-mono-num text-sm font-black tracking-wider text-[#0F1D36]">
+                              <span className="font-mono-num text-sm font-extrabold tracking-wider text-[#0F1D36]">
                                 {entry.roomCode}
                               </span>
-                              <span className="text-[11px] font-bold text-slate-600">
+                              <span className="text-[11px] font-bold text-[#263A5C]">
                                 {getPhaseLabel(entry.phase)}
                                 {entry.roundsPlayed > 0 ? ` · ${entry.roundsPlayed} جولة` : ''}
                               </span>
                               {playedWithoutOwner && (
-                                <span className="text-[10px] font-extrabold text-amber-900 bg-amber-200/80 px-1.5 py-0.5 rounded-md">
+                                <span className="text-[10px] font-extrabold text-[#0F1D36] bg-[#FBBF24] border border-[#0F1D36]/40 px-1.5 py-0.5 rounded-md">
                                   بدونك
                                 </span>
                               )}
@@ -503,7 +500,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                               onClick={() => onDeleteActivityLog(entry.roomCode)}
                               disabled={isDeleting || clearingActivityLogs}
                               aria-label={`حذف سجل الغرفة ${entry.roomCode}`}
-                              className="inline-flex items-center justify-center min-h-[30px] min-w-[30px] rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+                              className="inline-flex items-center justify-center min-h-[30px] min-w-[30px] rounded-lg text-[#263A5C] hover:text-[#DC2626] hover:bg-[#FEE2E2] transition-colors disabled:opacity-50"
                             >
                               {isDeleting ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -517,13 +514,13 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                           <span className="font-extrabold">المضيف:</span>{' '}
                           <span className="font-bold">{entry.hostName}</span>
                         </p>
-                        <p className="text-xs text-slate-700 leading-relaxed">
+                        <p className="text-xs text-[#263A5C] leading-relaxed">
                           <span className="font-extrabold text-[#0F1D36]">اللاعبون:</span>{' '}
                           {entry.playerNames.length > 0
                             ? entry.playerNames.join('، ')
                             : entry.hostName}
                         </p>
-                        <p className="flex items-center gap-1 text-[11px] text-slate-500">
+                        <p className="flex items-center gap-1 text-[11px] font-bold text-[#263A5C]/80">
                           <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
                           <span>{formatArabicDateTime(entry.updatedAtMs)}</span>
                         </p>
@@ -532,14 +529,14 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                   })}
                 </ul>
               )}
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                هذا السجل مرئي لحسابك فقط ومحمي من الوصول إليه من أي جهاز أو حساب آخر.
+              <p className="text-[11px] font-bold text-[#263A5C] leading-relaxed">
+                هذا السجل مرئي لحسابك فقط.
               </p>
             </section>
           )}
 
           {/* Account & Sign Out Section */}
-          <section aria-label="الحساب" className="pt-3 border-t border-slate-200">
+          <section aria-label="الحساب" className="pt-4 ticket-divider">
             {isSignedIn ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
@@ -548,12 +545,12 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                       {isAnonymous ? 'دخول سريع (ضيف)' : userDisplayName || 'حسابك المسجّل'}
                     </p>
                     {isAnonymous ? (
-                      <p className="text-xs text-slate-500">
-                        يمكنك اللعب مباشرة أو تسجيل الدخول بحساب Google لمزامنة ملفك.
+                      <p className="text-xs font-medium text-[#263A5C]">
+                        يمكنك اللعب مباشرة أو ربط حساب Google لمزامنة ملفك.
                       </p>
                     ) : (
                       userEmail && (
-                        <p className="text-xs text-slate-500 truncate" dir="ltr">
+                        <p className="text-xs font-bold text-[#263A5C] truncate" dir="ltr">
                           {userEmail}
                         </p>
                       )
@@ -563,10 +560,10 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     type="button"
                     onClick={onSignOut}
                     disabled={authBusy}
-                    className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl border-2 border-[#DC2626] bg-[#FEE2E2] hover:bg-[#DC2626] text-[#991B1B] hover:text-white text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
                   >
                     <LogOut className="w-4 h-4" />
-                    <span>تسجيل خروج</span>
+                    <span>خروج</span>
                   </button>
                 </div>
                 {isAnonymous && (
@@ -574,7 +571,7 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                     type="button"
                     onClick={onSignIn}
                     disabled={authBusy}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl border border-[#1D4ED8]/30 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold transition-colors disabled:opacity-60"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl game-btn game-btn-white text-xs sm:text-sm font-extrabold text-[#1D4ED8]"
                   >
                     <LogIn className="w-4 h-4" />
                     <span>تسجيل الدخول بحساب Google</span>
@@ -586,9 +583,9 @@ export const ReturnControlModal: React.FC<ReturnControlModalProps> = ({
                 type="button"
                 onClick={onSignIn}
                 disabled={authBusy}
-                className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border border-[#1D4ED8]/30 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-sm font-extrabold transition-colors disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] px-4 rounded-2xl game-btn game-btn-blue text-sm font-extrabold"
               >
-                <LogIn className="w-4 h-4" />
+                <LogIn className="w-4 h-4 text-[#FBBF24]" />
                 <span>تسجيل الدخول بحساب Google</span>
               </button>
             )}

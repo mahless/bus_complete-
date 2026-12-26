@@ -75,21 +75,32 @@ const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
     const seconds = remainingSec % 60;
     const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
     const progressRatio = Math.max(0, Math.min(1, remainingSec / safeDuration));
-    const isUrgent = remainingSec <= 30;
+    const isUrgent = remainingSec <= 10;
     const circumference = 2 * Math.PI * 38;
 
     return (
       <div className="flex flex-col items-center shrink-0">
-        <div className="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center">
+        <div
+          className={`relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center rounded-full border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] transition-colors ${
+            isUrgent ? 'bg-[#0F1D36] animate-urgent-tick' : 'bg-white'
+          }`}
+        >
           <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90" aria-hidden="true">
-            <circle cx="44" cy="44" r="38" fill="none" stroke="#E2E8F0" strokeWidth="7" />
             <circle
               cx="44"
               cy="44"
               r="38"
               fill="none"
-              stroke={isUrgent ? '#DC2626' : '#1D4ED8'}
-              strokeWidth="7"
+              stroke={isUrgent ? 'rgba(255,255,255,0.2)' : '#DBEAFE'}
+              strokeWidth="7.5"
+            />
+            <circle
+              cx="44"
+              cy="44"
+              r="38"
+              fill="none"
+              stroke={isUrgent ? '#FBBF24' : '#1D4ED8'}
+              strokeWidth="7.5"
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={circumference * (1 - progressRatio)}
@@ -97,15 +108,22 @@ const RoundTimerBadge: React.FC<RoundTimerBadgeProps> = React.memo(
           </svg>
           <span
             data-testid="round-timer-display"
-            className={`absolute font-mono-num text-lg sm:text-xl font-bold ${
-              isUrgent ? 'text-red-600' : 'text-[#0F1D36]'
+            data-urgent={isUrgent ? 'true' : 'false'}
+            className={`absolute font-mono-num text-lg sm:text-xl font-extrabold ${
+              isUrgent ? 'text-[#FBBF24]' : 'text-[#0F1D36]'
             }`}
           >
             {formattedTime}
           </span>
         </div>
-        <span className="text-[11px] font-bold text-slate-500 leading-tight mt-0.5">
-          {isUrgent ? 'أسرع الآن!' : 'الوقت المتبقي'}
+        <span
+          className={`text-[11px] font-extrabold leading-tight mt-1 px-2 py-0.5 rounded-lg border ${
+            isUrgent
+              ? 'bg-[#FBBF24] border-[#0F1D36] text-[#0F1D36]'
+              : 'bg-[#EFF6FF] border-transparent text-[#163A9E]'
+          }`}
+        >
+          {isUrgent ? 'أسرع الآن!' : 'الوقت'}
         </span>
       </div>
     );
@@ -149,11 +167,11 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
 
     return (
       <div
-        className={`ticket-surface rounded-2xl p-2.5 sm:p-4 min-w-0 ${
+        className={`ticket-surface rounded-2xl p-2.5 sm:p-4 min-w-0 transition-colors ${
           matchesLetter
-            ? 'border-emerald-500/60 bg-emerald-50/20'
+            ? '!border-[#15803D] bg-[#DCFCE7]/35'
             : mismatchLetter
-              ? 'border-amber-400 bg-amber-50/30'
+              ? '!border-[#D97706] bg-[#FEF3C7]/45'
               : ''
         }`}
       >
@@ -162,8 +180,8 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
             htmlFor={`answer-input-${cat.id}`}
             className="font-display text-sm sm:text-base font-extrabold text-[#0F1D36] flex items-center gap-1.5 sm:gap-2 min-w-0"
           >
-            <span className="font-mono-num text-[11px] sm:text-xs font-bold text-slate-400 shrink-0">
-              {String(index + 1).padStart(2, '0')}
+            <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-[#1D4ED8] text-white font-mono-num text-[11px] sm:text-xs font-extrabold flex items-center justify-center border border-[#0F1D36] shrink-0">
+              {index + 1}
             </span>
             <span className="truncate">{cat.label}</span>
           </label>
@@ -171,20 +189,20 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
             <span
               title={`يبدأ بحرف ${letter}`}
               aria-label={`يبدأ بحرف ${letter}`}
-              className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 shrink-0"
+              className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#166534] shrink-0"
             >
               <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">يبدأ بحرف {letter}</span>
+              <span className="hidden sm:inline">يبدأ بـ {letter}</span>
             </span>
           )}
           {mismatchLetter && (
             <span
               title={`لا يبدأ بحرف ${letter}`}
               aria-label={`لا يبدأ بحرف ${letter}`}
-              className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 shrink-0"
+              className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#92400E] shrink-0"
             >
               <AlertCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">لا يبدأ بحرف {letter}</span>
+              <span className="hidden sm:inline">خالف الحرف</span>
             </span>
           )}
         </div>
@@ -210,7 +228,7 @@ const CategoryInputCard: React.FC<CategoryInputCardProps> = React.memo(
           }}
           onFocus={() => onFocus(cat.id)}
           onBlur={onBlur}
-          className="w-full min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-4 rounded-xl border-2 border-slate-200 bg-white text-[#0F1D36] text-base font-bold placeholder:text-xs sm:placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+          className="w-full min-h-[46px] sm:min-h-[50px] px-3 sm:px-4 rounded-xl border-2 border-[#0F1D36] bg-white text-[#0F1D36] text-base font-extrabold placeholder:text-xs sm:placeholder:text-sm placeholder:font-medium placeholder:text-[#263A5C]/45 focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/25 focus:outline-none disabled:bg-[#EFF6FF] disabled:text-[#263A5C]/60"
         />
       </div>
     );
@@ -614,49 +632,45 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
         data-testid="letter-draw-stage"
         className="mx-auto w-full max-w-2xl px-4 sm:px-6 py-10 sm:py-16 flex flex-col items-center justify-center animate-view-enter"
       >
-        <section className="w-full ticket-surface rounded-3xl p-7 sm:p-10 text-center">
-          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-[#1D4ED8] mb-3">
-            <Sparkles className="w-4 h-4 text-amber-500" aria-hidden="true" />
+        <section className="w-full game-card rounded-3xl p-7 sm:p-10 text-center">
+          <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#EFF6FF] border-2 border-[#0F1D36] px-3.5 py-1 text-xs sm:text-sm font-extrabold text-[#1D4ED8] mb-3">
+            <Sparkles className="w-4 h-4 text-[#F59E0B]" aria-hidden="true" />
             <span>
               الجولة {round.roundNumber} من {room.settings.totalRounds} · قرعة الحرف
             </span>
           </div>
 
-          <h1 className="font-display text-2xl sm:text-3xl font-black text-[#0F1D36]">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F1D36]">
             {isRevealed ? 'حرف الجولة جاهز — استعد!' : 'جارٍ سحب حرف الجولة...'}
           </h1>
 
-          {/* Giant Tactile Letter Drum Plaque */}
+          {/* Giant Cartoon Letter Cube */}
           <div className="my-7 flex items-center justify-center">
             <div
               data-testid="letter-draw-tile"
-              className={`w-32 h-32 sm:w-40 sm:h-40 rounded-3xl border-4 border-[#0F1D36] flex items-center justify-center select-none transition-transform duration-150 ${
+              className={`w-32 h-32 sm:w-40 sm:h-40 rounded-3xl flex items-center justify-center select-none transition-transform duration-150 ${
                 isRevealed
-                  ? 'bg-amber-400 shadow-[0_8px_0_#0F1D36] scale-110'
-                  : 'bg-[#EFF6FF] shadow-[0_5px_0_#0F1D36] scale-100'
+                  ? 'game-cube-amber scale-110'
+                  : 'game-cube scale-100'
               }`}
             >
-              <span
-                className={`font-display text-7xl sm:text-8xl font-black leading-none ${
-                  isRevealed ? 'text-[#0F1D36]' : 'text-[#1D4ED8]'
-                }`}
-              >
+              <span className="font-display text-7xl sm:text-8xl font-extrabold leading-none">
                 {drawLetter}
               </span>
             </div>
           </div>
 
           {/* Crisp Lightweight Progress Track */}
-          <div className="mx-auto max-w-xs h-2.5 rounded-full bg-slate-200 overflow-hidden border border-slate-300/80">
+          <div className="mx-auto max-w-xs h-3.5 rounded-full bg-[#DBEAFE] overflow-hidden border-2 border-[#0F1D36]">
             <div
-              className={`h-full rounded-full transition-all duration-150 ${
-                isRevealed ? 'bg-emerald-500' : 'bg-[#1D4ED8]'
+              className={`h-full transition-all duration-150 ${
+                isRevealed ? 'bg-[#FBBF24]' : 'bg-[#1D4ED8]'
               }`}
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          <p className="mt-4 text-xs sm:text-sm font-bold text-slate-600">
+          <p className="mt-4 text-xs sm:text-sm font-bold text-[#263A5C]">
             {isRevealed
               ? `ابدأ الكتابة الآن! لديك ${round.durationSec || 120} ثانية لملء ${totalCategories} تصنيفات.`
               : `ستبدأ الجولة فور توقف القرعة (مدة الجولة ${round.durationSec || 120} ثانية).`}
@@ -671,9 +685,9 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       type="button"
       onClick={handleAutobusClick}
       disabled={isLocked || submitting || filledCount === 0}
-      className="w-full sm:w-auto sm:min-w-[280px] min-h-[50px] px-6 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] font-display font-black text-base sm:text-lg flex items-center justify-center gap-2.5 whitespace-nowrap btn-tactile"
+      className="w-full sm:w-auto sm:min-w-[280px] min-h-[54px] px-6 rounded-2xl game-btn game-btn-amber font-display font-extrabold text-lg sm:text-xl flex items-center justify-center gap-2.5 whitespace-nowrap"
     >
-      <OctagonAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
+      <OctagonAlert className="w-5 h-5 stroke-[2.6] shrink-0" aria-hidden="true" />
       <span>
         {isLocked
           ? 'تم إغلاق الجولة...'
@@ -689,44 +703,44 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
       data-testid="play-viewport-shell"
       className="fixed inset-x-0 z-20 flex flex-col bg-canvas-grid"
       style={{
-        top: 'calc(var(--vv-offset-top, 0px) + 56px)',
-        height: 'calc(var(--vv-height, 100dvh) - 56px)',
+        top: 'calc(var(--vv-offset-top, 0px) + var(--header-height) + var(--safe-top))',
+        height: 'calc(var(--vv-height, 100dvh) - var(--header-height) - var(--safe-top))',
       }}
     >
-      {/* Non-scrolling Round Letter & Timer Card locked flush beneath the fixed header */}
-      <div className="flex-none mx-auto w-full max-w-5xl px-3 sm:px-6 touch-none">
+      {/* Non-scrolling Round Letter & Timer Card locked cleanly beneath the fixed header */}
+      <div className="flex-none mx-auto w-full max-w-5xl px-3 sm:px-6 pt-2.5 sm:pt-3 touch-none">
         <section
           data-testid="round-header-card"
-          className="bg-white border-[1.5px] border-t-0 border-[#0F1D36]/14 shadow-[0_3px_0_rgba(15,29,54,0.08)] rounded-b-2xl sm:rounded-b-3xl px-3.5 py-2 sm:px-6 sm:py-2.5 flex items-center justify-between gap-3 sm:gap-4"
+          className="game-card rounded-3xl px-3.5 py-2.5 sm:px-6 sm:py-3 flex items-center justify-between gap-3 sm:gap-4"
         >
-          <div className="flex items-center gap-4 sm:gap-5">
-            {/* Sculpted Giant Arabic Letter Plaque */}
+          <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+            {/* Sculpted Giant Arabic Letter Cube */}
             <div
               data-testid="round-letter-tile"
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] shadow-[0_4px_0_#0F1D36] flex items-center justify-center shrink-0 select-none"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl game-cube-amber flex items-center justify-center shrink-0 select-none"
             >
-              <span className="font-display text-5xl sm:text-6xl font-black text-[#0F1D36] leading-none">
+              <span className="font-display text-5xl sm:text-6xl font-extrabold leading-none">
                 {round.letter}
               </span>
             </div>
-            <div>
-              <p className="text-xs sm:text-sm font-bold text-slate-500 leading-tight">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-[#1D4ED8] leading-tight">
                 الجولة {round.roundNumber} من {room.settings.totalRounds}
               </p>
-              <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] leading-tight mt-0.5">
-                حرف الجولة: {round.letter}
+              <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F1D36] leading-tight mt-0.5 truncate">
+                حرف «{round.letter}»
               </h1>
-              <p className="text-xs sm:text-sm text-slate-600 leading-tight mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+              <p className="text-xs sm:text-sm font-bold text-[#263A5C] leading-tight mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5">
                 <span>
-                  أجبت على <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> من{' '}
+                  أجبت <strong className="font-mono-num text-[#0F1D36]">{filledCount}</strong> /{' '}
                   <strong className="font-mono-num text-[#0F1D36]">{totalCategories}</strong>
                 </span>
                 {hasSavedDraft && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                    <span className="inline-flex items-center gap-1 text-[#166534] font-extrabold">
                       <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                      محفوظ تلقائيًا
+                      محفوظ
                     </span>
                   </>
                 )}
@@ -774,7 +788,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
 
           {/* Desktop inline buzzer */}
           <div className="hidden sm:flex items-center justify-between gap-3 mt-6">
-            <div className="text-sm text-slate-600">
+            <div className="text-sm font-bold text-[#263A5C]">
               أول لاعب يضغط الزر يوقف الجولة فورًا ويقفل الإجابات عند الجميع.
             </div>
             {buzzerButton}
@@ -787,7 +801,7 @@ export const PlayScreen: React.FC<PlayScreenProps> = ({
 
       {/* Mobile Bottom Action Bar pinned when soft keyboard is closed */}
       {!isKeyboardOpen && (
-        <div className="flex-none sm:hidden p-3 bg-white border-t border-slate-200 touch-none">
+        <div className="flex-none sm:hidden px-3 pt-3 bottom-safe-bar bg-white border-t-[2.5px] border-[#0F1D36] touch-none">
           {buzzerButton}
         </div>
       )}

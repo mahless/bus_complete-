@@ -1,9 +1,22 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, KeyRound, LogIn, PlusCircle, RotateCcw, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bus,
+  Check,
+  ChevronDown,
+  Flag,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Pencil,
+  PlusCircle,
+  RotateCcw,
+  Trophy,
+} from 'lucide-react';
 import type { AvatarId, PlayerProfile, SessionCredentials } from '../engine/types.ts';
+import { useRegisterBackOverlay } from '../hooks/useMobileBackNavigation.ts';
 import { AVATAR_OPTIONS, PlayerAvatar } from './Avatars.tsx';
-
-const HERO_IMAGE_URL = '/src/assets/images/autobus_hero_illustration_1797455743399.jpg';
+import { CartoonBusIllustration } from './CartoonBusIllustration.tsx';
 
 interface HomeScreenProps {
   profile: PlayerProfile;
@@ -41,12 +54,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [totalRounds, setTotalRounds] = useState<number>(5);
-  const [imgFailed, setImgFailed] = useState(false);
   const [isNameConfirmed, setIsNameConfirmed] = useState<boolean>(() => profile.name.trim().length > 0);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isRoundsPickerOpen, setIsRoundsPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const selectedAvatar = AVATAR_OPTIONS.find((opt) => opt.id === profile.avatarId) ?? AVATAR_OPTIONS[0];
+
+  // Register collapsible pickers so mobile Back closes them before exiting
+  useRegisterBackOverlay(isAvatarPickerOpen, () => setIsAvatarPickerOpen(false));
+  useRegisterBackOverlay(isRoundsPickerOpen, () => setIsRoundsPickerOpen(false));
 
   const handleConfirmName = () => {
     const trimmed = profile.name.trim();
@@ -72,6 +88,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingAction !== null) return;
     onClearError();
     if (profile.name.trim().length > 0) {
       setIsNameConfirmed(true);
@@ -84,21 +101,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-10 animate-view-enter">
+    <div className="mx-auto w-full max-w-6xl px-3.5 sm:px-6 py-4 sm:py-8 animate-view-enter">
       {/* Reconnect Banner if saved session exists */}
       {savedSession && (
-        <div className="mb-6 rounded-2xl bg-amber-50 border-2 border-[#0F1D36] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400 border border-[#0F1D36] text-[#0F1D36]">
+        <div className="mb-5 game-ticket rounded-3xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] text-white">
               <RotateCcw className="w-5 h-5" aria-hidden="true" />
             </span>
-            <div>
-              <p className="font-display font-bold text-[#0F1D36] text-base">
-                لديك جلسة نشطة في الغرفة{' '}
-                <span className="font-mono-num tracking-wider">{savedSession.roomCode}</span>
+            <div className="min-w-0">
+              <p className="font-display font-extrabold text-[#0F1D36] text-base leading-snug">
+                عندك غرفة نشطة:{' '}
+                <span className="font-mono-num tracking-wider text-[#1D4ED8] selectable-text">
+                  {savedSession.roomCode}
+                </span>
               </p>
-              <p className="text-xs sm:text-sm text-slate-700">
-                يمكنك العودة فورًا لاستكمال اللعب دون فقدان نقاطك أو إجاباتك.
+              <p className="text-xs sm:text-sm font-medium text-[#263A5C]">
+                ارجع الآن واستكمل اللعب بنفس نقاطك وإجاباتك.
               </p>
             </div>
           </div>
@@ -107,14 +126,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               type="button"
               onClick={() => void onResumeSession()}
               disabled={loadingAction !== null}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1D4ED8] text-white font-bold text-sm whitespace-nowrap btn-tactile"
+              className="min-h-[44px] px-4 rounded-2xl game-btn game-btn-blue font-display font-extrabold text-sm whitespace-nowrap inline-flex items-center gap-2"
             >
-              {loadingAction === 'resume' ? 'جارٍ الاستعادة...' : 'العودة للغرفة'}
+              {loadingAction === 'resume' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              <span>{loadingAction === 'resume' ? 'جارٍ الرجوع...' : 'العودة للغرفة'}</span>
             </button>
             <button
               type="button"
               onClick={onDismissSession}
-              className="min-h-[44px] px-3 py-2 rounded-xl text-sm font-bold text-slate-600 hover:bg-amber-100 whitespace-nowrap"
+              disabled={loadingAction !== null}
+              className="min-h-[44px] px-3.5 rounded-2xl game-btn game-btn-white text-sm font-extrabold text-[#0F1D36] whitespace-nowrap"
             >
               تجاهل
             </button>
@@ -122,20 +143,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      {/* Main 2-Column Editorial Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-        {/* Right Column (RTL Primary): Player Identity + Room Entry */}
-        <section className="lg:col-span-6 flex flex-col justify-between ticket-surface rounded-3xl p-4 sm:p-8">
+      {/* Main Balanced Game Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+        {/* Right Column (RTL Primary): Game Emblem + Entry Tabs + Player Controls + Main CTA */}
+        <section className="lg:col-span-6 flex flex-col justify-between game-card rounded-3xl p-4 sm:p-7">
           <div>
-            <h1 className="font-display text-[26px] sm:text-[32px] font-black text-[#0F1D36] text-center leading-tight [text-wrap:balance]">
-              «أوتوبيس كومبليت»
-            </h1>
+            {/* Playful Game Logo Lockup (replaces plain repeated text title) */}
+            <div className="flex flex-col items-center text-center">
+              <div className="inline-flex items-center gap-2 rounded-2xl bg-[#1D4ED8] border-[3px] border-[#0F1D36] shadow-[0_5px_0_#0F1D36] px-4 py-2 sm:px-5 sm:py-2.5 -rotate-1">
+                <span className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#FBBF24] border-2 border-[#0F1D36] text-[#0F1D36] shrink-0">
+                  <Bus className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" aria-hidden="true" />
+                </span>
+                <h1 className="font-display text-2xl sm:text-[32px] font-extrabold text-white leading-[1.3] py-0.5 game-wordmark-shadow tracking-tight">
+                  أوتوبيس <span className="text-[#FBBF24]">كومبليت</span>
+                </h1>
+              </div>
+              <div className="mt-3 w-full max-w-[210px] h-2 rounded-full game-road-strip border border-[#0F1D36]" aria-hidden="true" />
+            </div>
 
-            {/* Mode Switcher */}
+            {/* Clear Segmented Game Mode Tabs */}
             <div
               role="tablist"
               aria-label="اختيار الدخول للغرفة"
-              className="mt-6 grid grid-cols-2 gap-3"
+              className="mt-5 p-1.5 rounded-2xl bg-[#DBEAFE] border-[2.5px] border-[#0F1D36] grid grid-cols-2 gap-1.5"
             >
               <button
                 type="button"
@@ -145,14 +175,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   setMode('create');
                   onClearError();
                 }}
-                className={`min-h-[46px] px-2 sm:px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap cursor-pointer ${
+                className={`min-h-[46px] px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                   mode === 'create'
-                    ? 'bg-white text-[#1D4ED8] border border-[#1D4ED8]/45 shadow-[0_0_22px_rgba(37,99,235,0.35),0_4px_14px_rgba(29,78,216,0.2)]'
-                    : 'bg-white text-slate-600 border border-slate-200 shadow-sm hover:text-[#0F1D36] hover:border-slate-300'
+                    ? 'bg-[#1D4ED8] text-white border-2 border-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
+                    : 'bg-transparent text-[#0F1D36] hover:bg-white/60 border-2 border-transparent'
                 }`}
               >
                 <PlusCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>إنشاء غرفة جديدة</span>
+                <span>إنشاء غرفة</span>
               </button>
               <button
                 type="button"
@@ -163,10 +193,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   setIsRoundsPickerOpen(false);
                   onClearError();
                 }}
-                className={`min-h-[46px] px-2 sm:px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap cursor-pointer ${
+                className={`min-h-[46px] px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                   mode === 'join'
-                    ? 'bg-white text-[#1D4ED8] border border-[#1D4ED8]/45 shadow-[0_0_22px_rgba(37,99,235,0.35),0_4px_14px_rgba(29,78,216,0.2)]'
-                    : 'bg-white text-slate-600 border border-slate-200 shadow-sm hover:text-[#0F1D36] hover:border-slate-300'
+                    ? 'bg-[#1D4ED8] text-white border-2 border-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
+                    : 'bg-transparent text-[#0F1D36] hover:bg-white/60 border-2 border-transparent'
                 }`}
               >
                 <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -174,27 +204,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-              {/* Player Avatar (collapsible, image only) & Exact-Fit Name Button / Editor */}
-              <div className="space-y-2.5">
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              {/* Game-Element Player Bar: Avatar Selector + Name Tag */}
+              <div className="space-y-2.5 rounded-2xl bg-[#EFF6FF] border-2 border-[#0F1D36] p-3">
+                <p className="text-xs font-extrabold text-[#163A9E]">بطاقة اللاعب</p>
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setIsAvatarPickerOpen((prev) => !prev)}
+                    onClick={() => {
+                      setIsRoundsPickerOpen(false);
+                      setIsAvatarPickerOpen((prev) => !prev);
+                    }}
                     aria-expanded={isAvatarPickerOpen}
                     aria-controls="avatar-picker-panel"
                     aria-label={`تغيير الصورة الرمزية (الحالية: ${selectedAvatar.label})`}
-                    title="تغيير الصورة الرمزية"
-                    className={`shrink-0 inline-flex items-center gap-1 h-[46px] ps-1.5 pe-2 rounded-2xl border-2 bg-white transition-colors ${
-                      isAvatarPickerOpen
-                        ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
-                        : 'border-[#0F1D36]/15 hover:border-[#1D4ED8]/50'
+                    title="تغيير الشخصية"
+                    className={`shrink-0 inline-flex items-center gap-1 h-[50px] ps-1.5 pe-2 rounded-2xl game-btn cursor-pointer ${
+                      isAvatarPickerOpen ? 'bg-[#FEF3C7]' : 'bg-white'
                     }`}
                   >
-                    <PlayerAvatar avatarId={profile.avatarId} size={34} />
+                    <PlayerAvatar avatarId={profile.avatarId} size={36} />
                     <ChevronDown
-                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
-                        isAvatarPickerOpen ? 'rotate-180 text-[#1D4ED8]' : 'text-[#0F1D36]'
+                      className={`w-4 h-4 shrink-0 text-[#0F1D36] transition-transform duration-150 ${
+                        isAvatarPickerOpen ? 'rotate-180' : ''
                       }`}
                       aria-hidden="true"
                     />
@@ -206,9 +238,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       onClick={handleEditName}
                       aria-label={`تعديل اسم اللاعب: ${profile.name.trim()}`}
                       title="اضغط لتعديل الاسم"
-                      className="inline-flex w-fit max-w-full min-w-0 min-h-[46px] px-4 py-1.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-extrabold text-sm sm:text-base items-center justify-center btn-tactile"
+                      className="inline-flex w-fit max-w-full min-w-0 min-h-[50px] px-4 py-1.5 rounded-2xl game-btn game-btn-blue font-display font-extrabold text-sm sm:text-base items-center justify-center gap-2"
                     >
                       <span className="truncate">{profile.name.trim()}</span>
+                      <Pencil className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" aria-hidden="true" />
                     </button>
                   ) : (
                     <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -232,7 +265,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             handleConfirmName();
                           }
                         }}
-                        className="flex-1 min-w-0 max-w-[200px] sm:max-w-[240px] min-h-[46px] px-3.5 rounded-xl border-2 border-[#1D4ED8] bg-white text-sm font-bold text-[#0F1D36] placeholder:text-slate-400 focus:outline-none transition-colors"
+                        className="flex-1 min-w-0 min-h-[50px] px-3.5 rounded-2xl border-[2.5px] border-[#0F1D36] bg-white text-sm sm:text-base font-bold text-[#0F1D36] placeholder:text-[#263A5C]/50 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
                       />
                       <button
                         type="button"
@@ -240,9 +273,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         disabled={profile.name.trim().length === 0}
                         aria-label="تم"
                         title="تم"
-                        className="shrink-0 inline-flex items-center justify-center w-[46px] h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white transition-colors"
+                        className="shrink-0 inline-flex items-center justify-center w-[50px] h-[50px] rounded-2xl game-btn game-btn-amber"
                       >
-                        <Check className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+                        <Check className="w-5 h-5 stroke-[3]" aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -251,7 +284,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {isAvatarPickerOpen && (
                   <div
                     id="avatar-picker-panel"
-                    className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2 grid grid-cols-6 gap-1 sm:gap-1.5"
+                    className="rounded-2xl border-2 border-[#0F1D36] bg-white p-2 grid grid-cols-3 sm:grid-cols-6 gap-1.5 animate-pop-in"
                   >
                     {AVATAR_OPTIONS.map((opt) => {
                       const selected = profile.avatarId === opt.id;
@@ -265,14 +298,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                           }}
                           aria-label={`اختيار صورة ${opt.label}`}
                           aria-pressed={selected}
-                          className={`flex flex-col items-center justify-center gap-0.5 px-0 sm:px-1.5 py-1 rounded-xl border-2 transition-all min-h-[58px] min-w-0 ${
+                          className={`flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-xl border-2 transition-colors min-h-[64px] min-w-0 cursor-pointer ${
                             selected
-                              ? 'border-[#1D4ED8] bg-blue-50/70 ring-2 ring-[#1D4ED8]/20'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
+                              ? 'border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36]'
+                              : 'border-[#DBEAFE] bg-[#EFF6FF]/60 hover:border-[#1D4ED8]'
                           }`}
                         >
-                          <PlayerAvatar avatarId={opt.id} size={38} />
-                          <span className="text-[10px] font-bold text-slate-700 leading-[1.15] whitespace-nowrap">
+                          <PlayerAvatar avatarId={opt.id} size={36} />
+                          <span className="text-[11px] font-extrabold text-[#0F1D36] leading-tight whitespace-nowrap">
                             {opt.label}
                           </span>
                         </button>
@@ -282,11 +315,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 )}
               </div>
 
-              {/* Mode-Specific Field & Action */}
+              {/* Join Room Ticket Input */}
               {mode === 'join' && (
-                <div>
-                  <label htmlFor="room-code-input" className="block text-sm font-bold text-[#0F1D36] mb-1.5">
-                    رمز الغرفة
+                <div className="rounded-2xl bg-[#FEF3C7] border-2 border-[#0F1D36] p-3.5">
+                  <label htmlFor="room-code-input" className="block text-xs font-extrabold text-[#0F1D36] mb-1.5">
+                    أدخل رمز التذكرة (الغرفة)
                   </label>
                   <input
                     id="room-code-input"
@@ -300,7 +333,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                       if (errorMessage) onClearError();
                     }}
-                    className="w-full min-h-[52px] px-4 rounded-xl border-2 border-slate-200 bg-slate-50/70 text-center font-mono-num text-xl font-bold tracking-[0.25em] text-[#0F1D36] uppercase placeholder:tracking-normal placeholder:font-sans placeholder:text-base placeholder:text-slate-400 focus:border-[#1D4ED8] focus:bg-white focus:outline-none transition-colors"
+                    className="w-full min-h-[54px] px-4 rounded-2xl border-[2.5px] border-[#0F1D36] bg-white text-center font-mono-num text-2xl font-extrabold tracking-[0.25em] text-[#1D4ED8] uppercase placeholder:tracking-normal placeholder:font-sans placeholder:text-base placeholder:text-[#263A5C]/45 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
                   />
                 </div>
               )}
@@ -308,10 +341,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               {errorMessage && (
                 <div
                   role="alert"
-                  className={`rounded-xl px-4 py-3 text-sm font-bold flex flex-wrap items-center justify-between gap-2.5 border ${
+                  className={`rounded-2xl px-4 py-3 text-sm font-extrabold flex flex-wrap items-center justify-between gap-2.5 border-[2.5px] ${
                     errorNeedsSignIn
-                      ? 'bg-blue-50 border-blue-300 text-[#0F1D36]'
-                      : 'bg-red-50 border-red-300 text-red-800'
+                      ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F1D36]'
+                      : 'bg-[#FEE2E2] border-[#DC2626] text-[#991B1B]'
                   }`}
                 >
                   <span>{errorMessage}</span>
@@ -319,7 +352,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       type="button"
                       onClick={onSignInAndContinue}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0F1D36] hover:bg-[#1E293B] text-white text-xs font-bold whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl game-btn game-btn-blue text-xs font-extrabold whitespace-nowrap shrink-0"
                     >
                       <LogIn className="w-3.5 h-3.5 text-[#FBBF24]" aria-hidden="true" />
                       <span>تسجيل الدخول والمتابعة</span>
@@ -329,7 +362,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => window.location.reload()}
-                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#DC2626] text-white border-2 border-[#0F1D36] text-xs font-extrabold whitespace-nowrap shrink-0"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>تحديث التطبيق</span>
@@ -339,31 +372,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               )}
 
+              {/* Primary CTA Row */}
               {mode === 'create' ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-stretch gap-2.5 min-w-0">
                     <button
                       type="button"
-                      onClick={() => setIsRoundsPickerOpen((prev) => !prev)}
+                      onClick={() => {
+                        setIsAvatarPickerOpen(false);
+                        setIsRoundsPickerOpen((prev) => !prev);
+                      }}
                       aria-expanded={isRoundsPickerOpen}
                       aria-controls="rounds-picker-panel"
                       aria-label={`عدد الجولات (${totalRounds})`}
                       title="تغيير عدد الجولات"
-                      className={`shrink-0 inline-flex items-center gap-1.5 h-[52px] px-3 rounded-2xl border-2 bg-white transition-colors cursor-pointer ${
-                        isRoundsPickerOpen
-                          ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
-                          : 'border-[#0F1D36]/15 hover:border-[#1D4ED8]/50'
+                      className={`shrink-0 inline-flex items-center gap-1.5 min-h-[58px] px-3 rounded-2xl game-btn cursor-pointer ${
+                        isRoundsPickerOpen ? 'bg-[#DBEAFE]' : 'bg-white'
                       }`}
                     >
-                      <span className="inline-flex items-center justify-center min-w-[30px] h-[30px] px-1.5 rounded-xl bg-amber-400 border border-[#0F1D36] font-mono-num font-black text-sm text-[#0F1D36]">
+                      <span className="inline-flex items-center justify-center min-w-[32px] h-[32px] px-1.5 rounded-xl bg-[#1D4ED8] border-2 border-[#0F1D36] font-mono-num font-extrabold text-sm text-white">
                         {totalRounds}
                       </span>
-                      <span className="text-xs sm:text-sm font-extrabold text-[#0F1D36] whitespace-nowrap">
+                      <span className="text-xs sm:text-sm font-display font-extrabold text-[#0F1D36] whitespace-nowrap">
                         {totalRounds === 1 ? 'جولة' : 'جولات'}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
-                          isRoundsPickerOpen ? 'rotate-180 text-[#1D4ED8]' : 'text-[#0F1D36]'
+                        className={`w-4 h-4 shrink-0 text-[#0F1D36] transition-transform duration-150 ${
+                          isRoundsPickerOpen ? 'rotate-180' : ''
                         }`}
                         aria-hidden="true"
                       />
@@ -373,17 +408,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       type="submit"
                       data-start="true"
                       disabled={loadingAction !== null}
-                      className="flex-1 min-w-0 min-h-[52px] px-4 sm:px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center gap-2 whitespace-nowrap btn-tactile"
+                      className="flex-1 min-w-0 min-h-[58px] px-4 sm:px-6 rounded-2xl game-btn game-btn-amber font-display font-extrabold text-lg sm:text-xl flex items-center justify-center gap-2 whitespace-nowrap"
                     >
-                      <span>{loadingAction === 'create' ? 'جارٍ الإنشاء...' : 'إنشاء غرفة'}</span>
-                      <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      {loadingAction === 'create' ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin shrink-0" aria-hidden="true" />
+                          <span>جارٍ الإنشاء...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>إنشاء غرفة</span>
+                          <ArrowLeft className="w-5 h-5 stroke-[2.8] shrink-0" aria-hidden="true" />
+                        </>
+                      )}
                     </button>
                   </div>
 
                   {isRoundsPickerOpen && (
                     <div
                       id="rounds-picker-panel"
-                      className="rounded-2xl border border-slate-200 bg-slate-50/80 p-2 grid grid-cols-5 gap-1.5 sm:gap-2"
+                      className="rounded-2xl border-2 border-[#0F1D36] bg-[#EFF6FF] p-2 grid grid-cols-5 gap-1.5 sm:gap-2 animate-pop-in"
                     >
                       {[1, 3, 5, 7, 10].map((count) => {
                         const selected = totalRounds === count;
@@ -396,10 +440,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                               setIsRoundsPickerOpen(false);
                             }}
                             aria-pressed={selected}
-                            className={`min-h-[44px] rounded-xl font-mono-num font-bold text-sm border-2 transition-colors cursor-pointer ${
+                            className={`min-h-[44px] rounded-xl font-mono-num font-extrabold text-base border-2 transition-colors cursor-pointer ${
                               selected
-                                ? 'border-[#0F1D36] bg-amber-400 text-[#0F1D36]'
-                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                ? 'border-[#0F1D36] bg-[#FBBF24] text-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
+                                : 'border-[#0F1D36]/25 bg-white text-[#0F1D36] hover:border-[#1D4ED8]'
                             }`}
                           >
                             {count}
@@ -414,70 +458,119 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   type="submit"
                   data-start="true"
                   disabled={loadingAction !== null}
-                  className="w-full min-h-[52px] px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-base sm:text-lg flex items-center justify-center gap-2.5 btn-tactile"
+                  className="w-full min-h-[58px] px-6 rounded-2xl game-btn game-btn-amber font-display font-extrabold text-lg sm:text-xl flex items-center justify-center gap-2.5"
                 >
-                  <span>{loadingAction === 'join' ? 'جارٍ الانضمام...' : 'دخول الغرفة الآن'}</span>
-                  <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  {loadingAction === 'join' ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" aria-hidden="true" />
+                      <span>جارٍ الدخول...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>دخول الغرفة الآن</span>
+                      <ArrowLeft className="w-5 h-5 stroke-[2.8] shrink-0" aria-hidden="true" />
+                    </>
+                  )}
                 </button>
               )}
             </form>
           </div>
         </section>
 
-        {/* Left Column: Hero Illustration & Concise How-to-Play Strip */}
-        <aside className="lg:col-span-6 flex flex-col gap-5">
-          <div className="relative flex-1 min-h-[260px] lg:min-h-0 rounded-3xl overflow-hidden border-2 border-[#0F1D36] bg-[#DBEAFE]">
-            {!imgFailed ? (
-              <img
-                src={HERO_IMAGE_URL}
-                alt="رسم توضيحي لحافلة أوتوبيس كومبليت بألوان زرقاء وصفراء تعبر مدينة مشرقة"
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover object-[12%_55%]"
-              />
-            ) : (
-              <div className="w-full h-full min-h-[260px] flex flex-col items-center justify-center p-8 bg-gradient-to-br from-blue-100 to-amber-100 text-center">
-                <Users className="w-12 h-12 text-[#1D4ED8] mb-3" />
-                <p className="font-display text-2xl font-black text-[#0F1D36]">أوتوبيس كومبليت</p>
-              </div>
-            )}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0F1D36]/95 via-[#0F1D36]/65 to-transparent pt-12 p-5 sm:p-6 text-white">
-              <p className="font-display text-lg sm:text-xl font-extrabold leading-snug">
+        {/* Left Column: Inline Cartoon Bus SVG Hero */}
+        <aside className="lg:col-span-6 flex">
+          <div className="w-full game-card rounded-3xl overflow-hidden flex flex-col">
+            <div className="flex-1 flex items-end bg-[#DBEAFE]">
+              <CartoonBusIllustration />
+            </div>
+            <div className="bg-[#0F1D36] px-5 pt-3 pb-4 text-white border-t-[3px] border-[#0F1D36]">
+              <p className="font-display text-lg sm:text-xl font-extrabold leading-snug text-[#FBBF24]">
                 قدامك 120 ثانية للكتابة او الاوتوبيس هيسيبك ويمشي 😄
               </p>
-              <p className="mt-1 text-xs sm:text-sm text-slate-200">
-                10 نقاط للإجابة الفريدة · 5 نقاط للإجابة المكررة · 0 للمرفوضة أو الفارغة
-              </p>
-            </div>
-          </div>
-
-          {/* 3-Step Clean Editorial Guide */}
-          <div className="ticket-surface rounded-3xl p-5 sm:p-6">
-            <h2 className="font-display text-base font-extrabold text-[#0F1D36] mb-3">
-              كيف تسير الجولة؟
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-              <div>
-                <p className="font-display font-bold text-[#1D4ED8]">01. اكتب بسرعة</p>
-                <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  تبدأ قرعة سريعة لـ 4 ثوانٍ لاختيار حرف عربي موحّد، ثم عداد 120 ثانية لملء التصنيفات.
-                </p>
-              </div>
-              <div>
-                <p className="font-display font-bold text-[#D97706]">02. أوتوبيس كومبليت!</p>
-                <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  أول لاعب ينهي إجاباته ويضغط الزر يوقف الجولة فورًا ويقفل الإجابات عند الجميع.
-                </p>
-              </div>
-              <div>
-                <p className="font-display font-bold text-[#059669]">03. اعتماد المضيف والنقاط</p>
-                <p className="mt-1 text-slate-600 text-xs sm:text-sm leading-relaxed">
-                  يعتمد مضيف الغرفة الإجابات الصحيحة لكل لاعب، وتُجمع النقاط تلقائيًا في لوحة الترتيب.
-                </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#1D4ED8] border border-white/25 px-2.5 py-1 text-white">
+                  فريدة: 10 نقاط
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#F59E0B] px-2.5 py-1 text-[#0F1D36]">
+                  مكررة: 5 نقاط
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-white">
+                  مرفوضة/فارغة: 0
+                </span>
               </div>
             </div>
           </div>
         </aside>
+
+        {/* Full-Width Horizontal Bus Stations Guide on Desktop / Vertical on Mobile */}
+        <section className="lg:col-span-12 game-card rounded-3xl p-4 sm:p-6">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h2 className="font-display text-lg font-extrabold text-[#0F1D36]">
+              كيف تسير الجولة؟
+            </h2>
+            <span className="text-xs font-extrabold text-[#1D4ED8] bg-[#EFF6FF] border-2 border-[#0F1D36] rounded-xl px-2.5 py-0.5">
+              3 محطات
+            </span>
+          </div>
+
+          <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-6">
+            {/* Vertical Bus Route Line (Mobile) */}
+            <span
+              aria-hidden="true"
+              className="lg:hidden pointer-events-none absolute right-[19px] top-6 bottom-6 w-[4px] bg-[#DBEAFE] border-x border-[#0F1D36]/20 rounded-full"
+            />
+            {/* Horizontal Bus Route Line (Desktop) */}
+            <span
+              aria-hidden="true"
+              className="hidden lg:block pointer-events-none absolute right-10 left-10 top-[19px] h-[4px] bg-[#DBEAFE] border-y border-[#0F1D36]/20 rounded-full"
+            />
+
+            <div className="relative flex lg:flex-col items-start gap-3">
+              <span className="relative z-10 w-10 h-10 rounded-xl bg-[#1D4ED8] border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] text-white font-mono-num font-extrabold text-sm flex items-center justify-center shrink-0">
+                01
+              </span>
+              <div className="min-w-0 pt-0.5 lg:pt-0">
+                <p className="font-display font-extrabold text-[#0F1D36] text-sm sm:text-base flex items-center gap-1.5">
+                  <span>محطة الحرف والكتابة</span>
+                  <Bus className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                </p>
+                <p className="text-xs sm:text-sm font-medium text-[#263A5C] leading-relaxed mt-0.5">
+                  قرعة سريعة لاختيار الحرف، وبعدها 120 ثانية لملء التصنيفات بأسرع ما عندك.
+                </p>
+              </div>
+            </div>
+
+            <div className="relative flex lg:flex-col items-start gap-3">
+              <span className="relative z-10 w-10 h-10 rounded-xl bg-[#FBBF24] border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] text-[#0F1D36] font-mono-num font-extrabold text-sm flex items-center justify-center shrink-0">
+                02
+              </span>
+              <div className="min-w-0 pt-0.5 lg:pt-0">
+                <p className="font-display font-extrabold text-[#0F1D36] text-sm sm:text-base flex items-center gap-1.5">
+                  <span>أوتوبيس كومبليت!</span>
+                  <Flag className="w-4 h-4 text-[#D97706] shrink-0" aria-hidden="true" />
+                </p>
+                <p className="text-xs sm:text-sm font-medium text-[#263A5C] leading-relaxed mt-0.5">
+                  أول لاعب يخلص إجاباته ويضغط الزر يوقف الأتوبيس ويقفل الكتابة عند الكل.
+                </p>
+              </div>
+            </div>
+
+            <div className="relative flex lg:flex-col items-start gap-3">
+              <span className="relative z-10 w-10 h-10 rounded-xl bg-[#FFFFFF] border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] text-[#1D4ED8] font-mono-num font-extrabold text-sm flex items-center justify-center shrink-0">
+                03
+              </span>
+              <div className="min-w-0 pt-0.5 lg:pt-0">
+                <p className="font-display font-extrabold text-[#0F1D36] text-sm sm:text-base flex items-center gap-1.5">
+                  <span>محطة التقييم والتتويج</span>
+                  <Trophy className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
+                </p>
+                <p className="text-xs sm:text-sm font-medium text-[#263A5C] leading-relaxed mt-0.5">
+                  المضيف يعتمد الإجابات وتُحسب النقاط تلقائيًا حتى منصة التتويج النهائية.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );

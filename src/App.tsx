@@ -1397,52 +1397,57 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas-grid flex flex-col">
-      {/* Compact Top Bar (<= 56px height) */}
+      {/* Primary Blue Cartoon Game Top Bar with Safe Area */}
       <header
-        className="fixed inset-x-0 z-30 h-14 bg-white border-b border-[#0F1D36]/12 touch-none"
+        className="fixed inset-x-0 z-30 game-header touch-none"
         style={{ top: 'var(--vv-offset-top, 0px)' }}
       >
-        <div className="mx-auto w-full max-w-6xl h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
+        <div className="mx-auto w-full max-w-6xl h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-5">
           {/* Zone 1: Brand Logo */}
-          <BrandLogo />
+          <BrandLogo onDark />
 
           {/* Zone 2: Room Context (when inside a room) */}
           {view === 'room' && room && (
-            <div className="hidden sm:flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-600 whitespace-nowrap">
-              <span>غرفة</span>
-              <span className="font-mono-num font-bold text-[#0F1D36]">{room.code}</span>
-              <span aria-hidden="true">·</span>
+            <div className="hidden sm:flex items-center gap-2 rounded-xl bg-[#163A9E] border-2 border-[#0F1D36] px-3 py-1 text-xs sm:text-sm font-extrabold text-white whitespace-nowrap">
+              <span className="text-[#DBEAFE]">غرفة</span>
+              <span className="font-mono-num text-[#FBBF24] tracking-wider">{room.code}</span>
+              <span aria-hidden="true" className="text-[#93C5FD]">·</span>
               <span>
                 {room.players.length} {room.players.length === 1 ? 'لاعب' : 'لاعبين'}
               </span>
             </div>
           )}
 
-          {/* Zone 3: Compact Utility Controls */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-
+          {/* Zone 3: Cartoon Utility Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleToggleSound}
               aria-label={soundEnabled ? 'كتم المؤثرات الصوتية' : 'تفعيل المؤثرات الصوتية'}
               aria-pressed={soundEnabled}
-              className="inline-flex items-center justify-center min-h-[38px] min-w-[36px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl text-[#0F1D36] hover:bg-slate-100 transition-colors"
+              className={`inline-flex items-center justify-center min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl game-btn ${
+                soundEnabled ? 'bg-white text-[#0F1D36]' : 'bg-[#163A9E] text-[#DBEAFE]'
+              }`}
             >
-              {soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-400" />}
+              {soundEnabled ? (
+                <Volume2 className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-5 h-5" aria-hidden="true" />
+              )}
             </button>
 
             <button
               type="button"
               onClick={handleOpenReturnModal}
               aria-label="الغرف وإدارة الجلسة والحساب"
-              className="relative inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl border border-[#1D4ED8]/25 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
+              className="relative inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl game-btn game-btn-white text-xs sm:text-sm font-display font-extrabold whitespace-nowrap shrink-0"
             >
-              <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <LayoutGrid className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
               <span>الغرف</span>
               {(room || savedSession) && (
                 <span
                   aria-hidden="true"
-                  className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white"
+                  className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] border-[1.5px] border-[#0F1D36]"
                 />
               )}
             </button>
@@ -1453,7 +1458,7 @@ export default function App() {
       </header>
 
       {/* Main Active Screen */}
-      <main className="flex-1 flex flex-col pt-14">
+      <main className="flex-1 flex flex-col main-with-header">
         {(view === 'home' || (view === 'room' && (!room || !activeCreds))) && (
           <HomeScreen
             profile={profile}
@@ -1584,39 +1589,41 @@ export default function App() {
         )}
       </main>
 
-      {/* Leave Active Round Confirmation Modal (triggered by mobile Back during play/review) */}
+      {/* Leave Room / Active Round Confirmation Modal */}
       {showLeaveConfirm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D36]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1D36]/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="leave-confirm-title"
           onClick={() => setShowLeaveConfirm(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-6 border-2 border-[#0F1D36] shadow-xl text-center"
+            className="w-full max-w-sm rounded-3xl bg-white p-6 border-[3px] border-[#0F1D36] shadow-[0_8px_0_#0F1D36] text-center animate-pop-in"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="leave-confirm-title" className="font-display text-lg font-extrabold text-[#0F1D36]">
-              هل تريد مغادرة الجولة والعودة للرئيسية؟
+            <h2 id="leave-confirm-title" className="font-display text-xl font-extrabold text-[#0F1D36]">
+              هل تريد مغادرة الغرفة؟
             </h2>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              الجولة لا تزال جارية، ومغادرة الغرفة ستخرجك منها الآن.
+            <p className="mt-2 text-sm font-bold text-[#263A5C] leading-relaxed">
+              {room?.phase === 'playing' || room?.phase === 'reviewing'
+                ? 'الجولة لا تزال جارية، والمغادرة ستخرجك من الغرفة الآن.'
+                : 'ستعود إلى الصفحة الرئيسية ويمكنك الدخول مرة أخرى برمز الغرفة.'}
             </p>
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowLeaveConfirm(false)}
-                className="min-h-[44px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0F1D36] font-bold text-sm transition-colors"
+                className="min-h-[48px] px-3 rounded-2xl game-btn game-btn-white font-display font-extrabold text-sm"
               >
-                البقاء في الجولة
+                البقاء هنا
               </button>
               <button
                 type="button"
                 onClick={handleLeaveRoom}
-                className="min-h-[44px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm btn-tactile"
+                className="min-h-[48px] px-3 rounded-2xl game-btn bg-[#0F1D36] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm"
               >
-                مغادرة للرئيسية
+                نعم، مغادرة
               </button>
             </div>
           </div>
@@ -1663,17 +1670,17 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 inset-x-0 z-[95] flex justify-center px-4 pointer-events-none"
+          className="fixed bottom-[max(1rem,var(--safe-bottom))] inset-x-0 z-[95] flex justify-center px-4 pointer-events-none"
         >
-          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-[#0F1D36] text-white px-4 py-2.5 shadow-2xl border-2 border-amber-400">
-            <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-            <span className="text-xs sm:text-sm font-bold whitespace-nowrap">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-[#0F1D36] text-white px-4 py-2.5 shadow-[0_5px_0_rgba(15,29,54,0.3)] border-[2.5px] border-[#FBBF24]">
+            <RefreshCw className="w-4 h-4 text-[#FBBF24] shrink-0" aria-hidden="true" />
+            <span className="text-xs sm:text-sm font-extrabold whitespace-nowrap">
               يتوفر تحديث جديد للتطبيق
             </span>
             <button
               type="button"
               onClick={() => void updaterRef.current?.applyPendingUpdate()}
-              className="min-h-[34px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] text-xs font-extrabold whitespace-nowrap btn-tactile"
+              className="min-h-[36px] px-3.5 rounded-xl game-btn game-btn-amber text-xs font-extrabold whitespace-nowrap"
             >
               تحديث الآن
             </button>
@@ -1688,7 +1695,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-bold shadow-2xl border border-amber-400/60"
+          className="pointer-events-none fixed bottom-[max(5rem,calc(var(--safe-bottom)+4.5rem))] sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] max-w-md w-[calc(100%-2rem)] rounded-2xl bg-[#0F1D36] text-white px-4 py-3 text-center text-sm font-extrabold shadow-[0_5px_0_rgba(15,29,54,0.35)] border-[2.5px] border-[#FBBF24] animate-pop-in"
         >
           {toastMessage}
         </div>

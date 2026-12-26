@@ -1,43 +1,39 @@
 import React from 'react';
 
-export const BrandLogo: React.FC<{ onClick?: () => void }> = ({ onClick }) => {
-  const content = (
-    <span className="inline-flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-      <svg
-        viewBox="0 0 40 40"
-        width="32"
-        height="32"
-        fill="none"
+interface BrandLogoProps {
+  compact?: boolean;
+  onDark?: boolean;
+}
+
+export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, onDark = true }) => {
+  return (
+    <div className="flex items-center gap-2 select-none min-w-0">
+      <div
+        className={`flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] ${
+          onDark ? 'bg-[#FFFFFF]' : 'bg-[#1D4ED8]'
+        }`}
         aria-hidden="true"
-        className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 sm:w-[34px] sm:h-[34px] shrink-0"
       >
-        <rect x="2" y="2" width="36" height="36" rx="10" fill="#1D4ED8" stroke="#0F1D36" strokeWidth="2" />
-        <rect x="8" y="10" width="24" height="17" rx="4" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="1.8" />
-        <rect x="8" y="20" width="24" height="7" rx="2" fill="#F59E0B" stroke="#0F1D36" strokeWidth="1.8" />
-        <rect x="11.5" y="12.5" width="7" height="5" rx="1" fill="#1D4ED8" />
-        <rect x="21.5" y="12.5" width="7" height="5" rx="1" fill="#1D4ED8" />
-        <circle cx="13" cy="23.5" r="1.4" fill="#FFFFFF" />
-        <circle cx="27" cy="23.5" r="1.4" fill="#FFFFFF" />
-        <rect x="11" y="27.5" width="4.5" height="3" rx="1" fill="#0F1D36" />
-        <rect x="24.5" y="27.5" width="4.5" height="3" rx="1" fill="#0F1D36" />
-      </svg>
-      <span className="font-display text-sm min-[360px]:text-base sm:text-lg font-extrabold tracking-tight text-[#0F1D36] truncate">
-        أوتوبيس كومبليت
-      </span>
-    </span>
+        <svg viewBox="0 0 36 36" className="h-6 w-6 sm:h-7 sm:w-7" fill="none">
+          <rect x="4" y="8" width="28" height="19" rx="5" fill="#FFFFFF" stroke="#0F1D36" strokeWidth="2.6" />
+          <rect x="4" y="20" width="28" height="7" rx="2.5" fill="#F59E0B" stroke="#0F1D36" strokeWidth="2.6" />
+          <rect x="8" y="11.5" width="8" height="6" rx="1.5" fill="#1D4ED8" stroke="#0F1D36" strokeWidth="1.4" />
+          <rect x="20" y="11.5" width="8" height="6" rx="1.5" fill="#1D4ED8" stroke="#0F1D36" strokeWidth="1.4" />
+          <circle cx="10.5" cy="23.5" r="1.8" fill="#FEF3C7" />
+          <circle cx="25.5" cy="23.5" r="1.8" fill="#FEF3C7" />
+          <rect x="8" y="27" width="6" height="4" rx="1.8" fill="#0F1D36" />
+          <rect x="22" y="27" width="6" height="4" rx="1.8" fill="#0F1D36" />
+        </svg>
+      </div>
+      {!compact && (
+        <span
+          className={`font-display text-base sm:text-xl font-extrabold tracking-tight leading-[1.35] py-0.5 whitespace-nowrap ${
+            onDark ? 'text-white game-wordmark-shadow' : 'text-[#0F1D36]'
+          }`}
+        >
+          أوتوبيس <span className={onDark ? 'text-[#FBBF24]' : 'text-[#1D4ED8]'}>كومبليت</span>
+        </span>
+      )}
+    </div>
   );
-
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className="inline-flex items-center min-w-0 min-h-[44px] rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
-      >
-        {content}
-      </button>
-    );
-  }
-
-  return content;
 };

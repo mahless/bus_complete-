@@ -4,7 +4,7 @@ import type { RoomPhase } from '../engine/types.ts';
 export type BackNavView = 'home' | 'room';
 
 const GUARD_KEY = '__autobusGuard';
-const EXIT_WINDOW_MS = 2500;
+const EXIT_WINDOW_MS = 2000;
 
 interface OverlayEntry {
   id: string;
@@ -126,14 +126,10 @@ export function useMobileBackNavigation(options: UseMobileBackNavigationOptions)
 
       const current = optsRef.current;
 
-      // 2. Step back from Room screen
+      // 2. Step back from any Room screen: always confirm leaving
       if (current.view === 'room' && current.hasRoom) {
         disarmExitAndRearmGuard();
-        if (current.roomPhase === 'playing' || current.roomPhase === 'reviewing') {
-          current.onOpenLeaveConfirm();
-        } else {
-          current.onLeaveRoom();
-        }
+        current.onOpenLeaveConfirm();
         pushGuard();
         return;
       }
@@ -141,7 +137,7 @@ export function useMobileBackNavigation(options: UseMobileBackNavigationOptions)
       // 4. On Home screen: Double-back-to-exit flow
       if (!exitArmedRef.current) {
         exitArmedRef.current = true;
-        current.onShowExitPrompt('اضغط مرة أخرى لإغلاق التطبيق');
+        current.onShowExitPrompt('اضغط مرة أخرى للخروج');
 
         if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
         exitTimerRef.current = setTimeout(() => {

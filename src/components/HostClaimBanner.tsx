@@ -64,12 +64,12 @@ export const HostClaimBanner: React.FC<HostClaimBannerProps> = ({
       role="status"
       aria-live="polite"
       data-testid="host-claim-banner"
-      className="mb-4 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+      className="mb-4 rounded-2xl border-[2.5px] border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
     >
-      <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm font-bold text-[#0F1D36]">
-        <Crown className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+      <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#0F1D36]">
+        <Crown className="w-5 h-5 text-[#D97706] fill-[#FBBF24] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
         <span>
-          يبدو أن المضيف «{hostPlayer.name}» غير متصل حاليًا — يمكنك تولي الاستضافة لاستكمال اللعب.
+          المضيف «{hostPlayer.name}» غير متصل — يمكنك تولي الاستضافة لاستكمال اللعب.
         </span>
       </div>
 
@@ -77,10 +77,10 @@ export const HostClaimBanner: React.FC<HostClaimBannerProps> = ({
         type="button"
         onClick={handleClick}
         disabled={claiming}
-        className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] text-xs sm:text-sm font-extrabold whitespace-nowrap btn-tactile"
+        className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl game-btn game-btn-amber text-xs sm:text-sm font-extrabold whitespace-nowrap"
       >
         <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span>{claiming ? 'جارٍ تولي الاستضافة...' : 'تولي الاستضافة الآن'}</span>
+        <span>{claiming ? 'جارٍ التولي...' : 'تولي الاستضافة'}</span>
       </button>
     </div>
   );

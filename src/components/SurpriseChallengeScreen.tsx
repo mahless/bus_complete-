@@ -144,32 +144,32 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
   if (showRevealIntro && !isResolved) {
     return (
       <div
-        className="mx-auto w-full max-w-2xl px-4 py-12 sm:py-16 animate-view-enter"
+        className="mx-auto w-full max-w-2xl px-4 py-10 sm:py-16 animate-view-enter"
         data-testid="challenge-intro"
       >
-        <section className="rounded-3xl bg-amber-400 border-2 border-[#0F1D36] p-8 sm:p-10 text-center shadow-[0_8px_0_#0F1D36]">
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-[#0F1D36] text-amber-400 flex items-center justify-center mb-4">
+        <section className="rounded-3xl bg-[#FBBF24] border-[3px] border-[#0F1D36] p-8 sm:p-10 text-center shadow-[0_8px_0_#0F1D36]">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-[#0F1D36] text-[#FBBF24] border-2 border-[#0F1D36] flex items-center justify-center mb-4">
             <Zap className="w-9 h-9" aria-hidden="true" />
           </div>
-          <p className="text-sm font-extrabold text-[#0F1D36]/80">
+          <p className="text-sm font-extrabold text-[#0F1D36]">
             توقف لحظة... حدث خاص بين الجولات!
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-black text-[#0F1D36] mt-1">
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0F1D36] mt-1">
             تحدٍ مفاجئ!
           </h1>
-          <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white border-2 border-[#0F1D36] px-4 py-1.5 font-display font-black text-base text-[#1D4ED8]">
+          <p className="mt-3 inline-flex items-center gap-1.5 rounded-2xl bg-white border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] px-4 py-1.5 font-display font-extrabold text-base text-[#1D4ED8]">
             <span>{categoryLabel}</span>
             <span aria-hidden="true">·</span>
             <span dir="ltr" className="font-mono-num">+{CHALLENGE_POINTS}</span>
             <span>نقطة</span>
           </p>
-          <p className="mt-3 text-sm font-bold text-[#0F1D36]/85">
+          <p className="mt-3 text-sm font-bold text-[#0F1D36]">
             أول لاعب يرسل إجابة صحيحة ويعتمدها المضيف يفوز بالجائزة
           </p>
           <button
             type="button"
             onClick={() => setShowRevealIntro(false)}
-            className="mt-5 min-h-[42px] px-5 rounded-xl bg-[#0F1D36] text-white text-sm font-extrabold btn-tactile"
+            className="mt-5 min-h-[46px] px-6 rounded-2xl game-btn game-btn-blue font-display text-base font-extrabold"
           >
             عرض السؤال الآن
           </button>
@@ -180,7 +180,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
   return (
     <div
-      className="mx-auto w-full max-w-4xl px-3 sm:px-6 py-4 sm:py-6 animate-view-enter"
+      className="mx-auto w-full max-w-4xl px-3.5 sm:px-6 py-4 sm:py-6 animate-view-enter"
       data-testid="surprise-challenge-screen"
     >
       <HostClaimBanner
@@ -191,17 +191,17 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
       />
 
       {/* Challenge Header & Question Card */}
-      <section className="rounded-3xl bg-white border-2 border-[#0F1D36] shadow-[0_6px_0_rgba(15,29,54,0.12)] overflow-hidden mb-5">
-        <div className="bg-amber-400 border-b-2 border-[#0F1D36] px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <section className="game-card rounded-3xl overflow-hidden mb-5">
+        <div className="bg-[#FBBF24] border-b-[2.5px] border-[#0F1D36] px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#0F1D36] text-amber-400 flex items-center justify-center shrink-0">
+            <span className="w-10 h-10 rounded-xl bg-[#0F1D36] text-[#FBBF24] flex items-center justify-center shrink-0">
               <Zap className="w-5 h-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-black text-[#0F1D36] leading-tight">
+              <h1 className="font-display text-base sm:text-lg font-extrabold text-[#0F1D36] leading-tight">
                 تحدٍ مفاجئ · {categoryLabel}
               </h1>
-              <p className="text-[11px] sm:text-xs font-bold text-[#0F1D36]/80 truncate">
+              <p className="text-[11px] sm:text-xs font-extrabold text-[#0F1D36]/80 truncate">
                 {typeLabel} · أسرع إجابة صحيحة معتمدة تفوز
               </p>
             </div>
@@ -209,7 +209,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
           <div
             dir="ltr"
-            className="shrink-0 rounded-xl bg-[#0F1D36] text-amber-400 px-3 py-1.5 font-mono-num text-sm sm:text-base font-black"
+            className="shrink-0 rounded-xl bg-[#0F1D36] text-[#FBBF24] border-2 border-[#0F1D36] px-3 py-1 font-mono-num text-sm sm:text-base font-extrabold"
           >
             +{CHALLENGE_POINTS}
           </div>
@@ -217,12 +217,12 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
         <div className="p-4 sm:p-6">
           <div className="flex items-start justify-between gap-3">
-            <p className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] leading-snug">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#0F1D36] leading-snug">
               {challenge.question.question}
             </p>
             {challenge.question.targetLetter && (
               <span
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#1D4ED8] text-white font-display text-2xl sm:text-3xl font-black flex items-center justify-center shrink-0 border-2 border-[#0F1D36]"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl game-cube font-display text-2xl sm:text-3xl font-extrabold flex items-center justify-center shrink-0"
                 aria-label={`حرف ${challenge.question.targetLetter}`}
               >
                 {challenge.question.targetLetter}
@@ -233,20 +233,20 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
           {/* Winner / Closed Banner */}
           {isResolved && (
             <div
-              className={`mt-4 rounded-2xl border-2 p-4 ${
+              className={`mt-4 rounded-2xl border-[2.5px] p-4 ${
                 challenge.winnerPlayerId
-                  ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                  : 'bg-slate-100 border-slate-400 text-[#0F1D36]'
+                  ? 'bg-[#DCFCE7] border-[#15803D] text-[#166534]'
+                  : 'bg-[#EFF6FF] border-[#0F1D36] text-[#0F1D36]'
               }`}
               data-testid="challenge-result-banner"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <span
-                    className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border-2 ${
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#0F1D36] ${
                       challenge.winnerPlayerId
-                        ? 'bg-emerald-600 border-emerald-800 text-white'
-                        : 'bg-slate-200 border-slate-400 text-slate-600'
+                        ? 'bg-[#15803D] text-white'
+                        : 'bg-white text-[#263A5C]'
                     }`}
                   >
                     {challenge.winnerPlayerId ? (
@@ -256,7 +256,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                     )}
                   </span>
                   <div className="min-w-0">
-                    <h2 className="font-display text-lg font-black leading-tight">
+                    <h2 className="font-display text-lg font-extrabold leading-tight">
                       {challenge.winnerPlayerId ? (
                         <>
                           فاز {challenge.winnerPlayerName} بـ{' '}
@@ -269,8 +269,8 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                         'انتهى التحدي بدون فائز (0 نقطة)'
                       )}
                     </h2>
-                    <p className="text-xs sm:text-sm font-bold opacity-85 mt-0.5">
-                      الإجابة الصحيحة: {challenge.question.correctAnswer}
+                    <p className="text-xs sm:text-sm font-extrabold opacity-90 mt-0.5">
+                      الإجابة الصحيحة هي: {challenge.question.correctAnswer}
                     </p>
                   </div>
                 </div>
@@ -279,13 +279,13 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                   <button
                     type="button"
                     onClick={onDismiss}
-                    className="shrink-0 min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm inline-flex items-center justify-center gap-2 btn-tactile"
+                    className="shrink-0 min-h-[46px] px-5 rounded-2xl game-btn game-btn-blue font-display font-extrabold text-sm inline-flex items-center justify-center gap-2"
                   >
                     <span>متابعة وعرض الترتيب</span>
                     <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                   </button>
                 ) : (
-                  <span className="text-xs font-bold text-slate-600">
+                  <span className="text-xs font-extrabold text-[#163A9E]">
                     بانتظار المضيف لمتابعة المباراة...
                   </span>
                 )}
@@ -293,31 +293,31 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
             </div>
           )}
 
-          {/* Player Answer Input Area (while challenge is active) */}
+          {/* Player Answer Input Area */}
           {!isResolved && (
             <div className="mt-5">
               {mySubmission ? (
                 <div
                   className={`rounded-2xl border-2 p-4 flex items-center justify-between gap-3 ${
                     mySubmission.status === 'rejected'
-                      ? 'bg-red-50 border-red-300 text-red-900'
-                      : 'bg-blue-50 border-[#1D4ED8]/40 text-[#0F1D36]'
+                      ? 'bg-[#FEE2E2] border-[#DC2626] text-[#991B1B]'
+                      : 'bg-[#EFF6FF] border-[#0F1D36] text-[#0F1D36]'
                   }`}
                   data-testid="my-challenge-submission"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold opacity-80">
+                    <p className="text-xs font-extrabold opacity-85">
                       {mySubmission.status === 'rejected'
                         ? 'رفض المضيف إجابتك — ينتقل حق الفوز لأسرع إجابة صحيحة تالية'
                         : 'تم إرسال إجابتك بنجاح — بانتظار اعتماد المضيف'}
                     </p>
-                    <p className="font-display text-base sm:text-lg font-black mt-0.5 truncate">
+                    <p className="font-display text-base sm:text-lg font-extrabold mt-0.5 truncate">
                       {mySubmission.answer}
                     </p>
                   </div>
-                  <div className="shrink-0 text-center bg-white border border-[#0F1D36]/15 rounded-xl px-3 py-1.5">
-                    <p className="text-[10px] font-bold text-slate-500">ترتيب الوصول</p>
-                    <p className="font-mono-num text-lg font-black text-[#1D4ED8]">
+                  <div className="shrink-0 text-center bg-white border-2 border-[#0F1D36] rounded-xl px-3 py-1.5">
+                    <p className="text-[10px] font-extrabold text-[#263A5C]">ترتيبك</p>
+                    <p className="font-mono-num text-lg font-extrabold text-[#1D4ED8]">
                       #{mySubmission.order}
                     </p>
                   </div>
@@ -330,7 +330,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                       type="button"
                       disabled={busySubmit}
                       onClick={() => handleSelectOption(opt)}
-                      className="min-h-[52px] px-4 py-3 rounded-2xl bg-[#EFF6FF] hover:bg-[#DBEAFE] active:bg-[#1D4ED8] active:text-white border-2 border-[#0F1D36]/20 hover:border-[#1D4ED8] text-[#0F1D36] font-display font-extrabold text-base text-center transition-colors disabled:opacity-60 btn-tactile"
+                      className="min-h-[54px] px-4 py-3 rounded-2xl game-btn bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#0F1D36] font-display font-extrabold text-base text-center"
                     >
                       {opt}
                     </button>
@@ -346,12 +346,12 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                     placeholder="اكتب إجابتك بسرعة وأرسلها..."
                     autoComplete="off"
                     maxLength={100}
-                    className="flex-1 min-w-0 min-h-[48px] px-4 rounded-xl border-2 border-slate-300 bg-white text-[#0F1D36] text-base font-bold placeholder:text-slate-400 placeholder:font-normal focus:border-[#1D4ED8] focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[50px] px-4 rounded-2xl border-[2.5px] border-[#0F1D36] bg-white text-[#0F1D36] text-base font-extrabold placeholder:text-[#263A5C]/45 placeholder:font-medium focus:border-[#1D4ED8] focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!answerDraft.trim() || busySubmit}
-                    className="shrink-0 min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] disabled:bg-slate-300 text-white font-display font-extrabold text-sm inline-flex items-center gap-1.5 btn-tactile"
+                    className="shrink-0 min-h-[50px] px-5 rounded-2xl game-btn game-btn-amber font-display font-extrabold text-sm sm:text-base inline-flex items-center gap-1.5"
                   >
                     <Send className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>إرسال</span>
@@ -365,8 +365,8 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Submissions Queue & Host Approval Panel */}
-        <section className="lg:col-span-2 ticket-surface rounded-3xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <section className="lg:col-span-2 game-card rounded-3xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-[#DBEAFE]">
             <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F1D36] flex items-center gap-2">
               <Clock className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
               <span>الإجابات الواردة ({orderedSubmissions.length})</span>
@@ -377,7 +377,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                 <button
                   type="button"
                   onClick={() => setShowAnswerKey((v) => !v)}
-                  className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0F1D36] text-xs font-bold inline-flex items-center gap-1"
+                  className="min-h-[36px] px-3 rounded-xl game-btn game-btn-white text-xs font-extrabold inline-flex items-center gap-1"
                 >
                   {showAnswerKey ? (
                     <>
@@ -386,7 +386,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                     </>
                   ) : (
                     <>
-                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Eye className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
                       <span>إظهار الحل</span>
                     </>
                   )}
@@ -394,7 +394,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                 <button
                   type="button"
                   onClick={onCloseNoWinner}
-                  className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 border border-slate-200 text-xs font-bold"
+                  className="min-h-[36px] px-3 rounded-xl bg-white border-2 border-[#0F1D36] text-[#0F1D36] hover:bg-[#EFF6FF] text-xs font-extrabold"
                 >
                   إنهاء بدون فائز
                 </button>
@@ -402,16 +402,16 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
             )}
           </div>
 
-          {/* Host-Only Answer Key Reference (hidden once challenge is resolved since result banner reveals it) */}
+          {/* Host-Only Answer Key Reference (hidden by default) */}
           {isHost && !isResolved && showAnswerKey && (
-            <div className="mt-3 rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs sm:text-sm">
+            <div className="mt-3 rounded-2xl bg-[#FEF3C7] border-2 border-[#0F1D36] px-3.5 py-2.5 text-xs sm:text-sm">
               <p className="font-extrabold text-[#0F1D36]">
                 الإجابة الصحيحة (للمضيف فقط):{' '}
-                <span className="text-emerald-800">{challenge.question.correctAnswer}</span>
+                <span className="text-[#166534]">{challenge.question.correctAnswer}</span>
               </p>
               {challenge.question.acceptedAnswers &&
                 challenge.question.acceptedAnswers.length > 1 && (
-                  <p className="mt-1 text-[11px] font-bold text-slate-600 leading-relaxed">
+                  <p className="mt-1 text-[11px] font-bold text-[#263A5C] leading-relaxed">
                     أمثلة مقبولة:{' '}
                     {challenge.question.acceptedAnswers.slice(0, 8).join('، ')}
                     {challenge.question.acceptedAnswers.length > 8 ? '، ...' : ''}
@@ -421,7 +421,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
           )}
 
           {orderedSubmissions.length === 0 ? (
-            <div className="py-8 text-center text-sm font-bold text-slate-500">
+            <div className="py-8 text-center text-sm font-bold text-[#263A5C]">
               بانتظار وصول أول إجابة من اللاعبين...
             </div>
           ) : (
@@ -436,39 +436,39 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                     key={sub.playerId}
                     className={`rounded-2xl border-2 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                       sub.status === 'approved'
-                        ? 'bg-emerald-50 border-emerald-500'
+                        ? 'bg-[#DCFCE7] border-[#15803D]'
                         : sub.status === 'rejected'
-                          ? 'bg-slate-50 border-slate-200 opacity-75'
+                          ? 'bg-[#FEE2E2]/65 border-[#DC2626] opacity-80'
                           : isNextContender
-                            ? 'bg-blue-50/70 border-[#1D4ED8]'
-                            : 'bg-white border-slate-200'
+                            ? 'bg-[#EFF6FF] border-[#0F1D36] shadow-[0_3px_0_#1D4ED8]'
+                            : 'bg-white border-[#0F1D36]/30'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-[#0F1D36] text-white font-mono-num text-xs font-black flex items-center justify-center shrink-0">
+                      <span className="w-8 h-8 rounded-lg bg-[#0F1D36] text-[#FBBF24] font-mono-num text-xs font-extrabold flex items-center justify-center shrink-0">
                         #{sub.order}
                       </span>
                       <PlayerAvatar avatarId={sub.avatarId} size={36} />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs font-extrabold text-[#263A5C] flex items-center gap-1.5 flex-wrap">
                           <span className="truncate">{sub.playerName}</span>
                           {isNextContender && (
                             <span className="text-[10px] font-extrabold text-[#1D4ED8]">
-                              · الأسرع قيد المراجعة
+                              · الأسرع
                             </span>
                           )}
                           {hint === 'exact' && isHost && sub.status === 'pending' && (
-                            <span className="text-[10px] font-extrabold text-emerald-700">
+                            <span className="text-[10px] font-extrabold text-[#166534]">
                               · مطابقة للحل
                             </span>
                           )}
                           {hint === 'close' && isHost && sub.status === 'pending' && (
-                            <span className="text-[10px] font-extrabold text-amber-700">
+                            <span className="text-[10px] font-extrabold text-[#92400E]">
                               · قريبة من الحل
                             </span>
                           )}
                         </p>
-                        <p className="font-display text-sm sm:text-base font-black text-[#0F1D36] break-words">
+                        <p className="font-display text-sm sm:text-base font-extrabold text-[#0F1D36] break-words">
                           {sub.answer}
                         </p>
                       </div>
@@ -476,13 +476,13 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
                     <div className="flex items-center gap-2 shrink-0 justify-end">
                       {sub.status === 'approved' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#166534]">
                           <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                           <span>فائز</span>
                           <span dir="ltr" className="font-mono-num">+{CHALLENGE_POINTS}</span>
                         </span>
                       ) : sub.status === 'rejected' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600">
+                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#991B1B]">
                           <XCircle className="w-4 h-4" aria-hidden="true" />
                           <span>مرفوضة</span>
                         </span>
@@ -492,9 +492,9 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                             type="button"
                             onClick={() => onReviewSubmission(sub.playerId, true)}
                             aria-label={`اعتماد إجابة ${sub.playerName}`}
-                            className="min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 btn-tactile"
+                            className="min-h-[40px] px-3 rounded-xl game-btn bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold inline-flex items-center gap-1"
                           >
-                            <Check className="w-4 h-4" aria-hidden="true" />
+                            <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
                             <span>اعتماد</span>
                             <span dir="ltr" className="font-mono-num">+{CHALLENGE_POINTS}</span>
                           </button>
@@ -502,14 +502,14 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                             type="button"
                             onClick={() => onReviewSubmission(sub.playerId, false)}
                             aria-label={`رفض إجابة ${sub.playerName}`}
-                            className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 btn-tactile"
+                            className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl game-btn bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1"
                           >
-                            <X className="w-4 h-4" aria-hidden="true" />
+                            <X className="w-4 h-4 stroke-[3]" aria-hidden="true" />
                             <span>رفض</span>
                           </button>
                         </>
                       ) : (
-                        <span className="text-xs font-bold text-slate-500">قيد المراجعة</span>
+                        <span className="text-xs font-extrabold text-[#263A5C]">قيد المراجعة</span>
                       )}
                     </div>
                   </li>
@@ -520,34 +520,34 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
         </section>
 
         {/* Live Standings Snapshot */}
-        <section className="ticket-surface rounded-3xl p-4 sm:p-5">
-          <h2 className="font-display text-base font-extrabold text-[#0F1D36] pb-3 border-b border-slate-100">
+        <section className="game-card rounded-3xl p-4 sm:p-5">
+          <h2 className="font-display text-base font-extrabold text-[#0F1D36] pb-3 border-b-2 border-[#DBEAFE]">
             الترتيب المباشر
           </h2>
-          <ol className="mt-2 divide-y divide-slate-100" data-testid="challenge-standings">
+          <ol className="mt-3 space-y-2" data-testid="challenge-standings">
             {standings.map((p, idx) => {
               const isWinner = challenge.winnerPlayerId === p.id;
               return (
                 <li
                   key={p.id}
-                  className="py-2.5 flex items-center justify-between gap-2"
+                  className="rounded-xl bg-[#EFF6FF] border-2 border-[#0F1D36]/15 p-2 flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono-num text-xs font-bold text-slate-500 w-5 shrink-0">
+                    <span className="font-mono-num text-xs font-extrabold text-[#163A9E] w-5 shrink-0">
                       #{idx + 1}
                     </span>
                     <PlayerAvatar avatarId={p.avatarId} size={32} />
-                    <span className="text-sm font-bold text-[#0F1D36] truncate">
+                    <span className="text-sm font-extrabold text-[#0F1D36] truncate">
                       {p.name}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isWinner && (
-                      <span dir="ltr" className="font-mono-num text-xs font-black text-emerald-700">
+                      <span dir="ltr" className="font-mono-num text-xs font-extrabold text-[#166534]">
                         +{CHALLENGE_POINTS}
                       </span>
                     )}
-                    <span className="font-mono-num text-base font-black text-[#1D4ED8]">
+                    <span className="font-mono-num text-base font-extrabold text-[#1D4ED8]">
                       {p.totalScore}
                     </span>
                   </div>
@@ -558,7 +558,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
         </section>
       </div>
 
-      {/* Separate 20-Point Winner Modal portaled to document.body so ancestor transforms never trap position:fixed */}
+      {/* Portaled 20-Point Winner Modal (elevated toward top with backdrop blur, 5s auto-dismiss) */}
       {typeof document !== 'undefined' &&
         isResolved &&
         challenge.winnerPlayerId &&
@@ -573,22 +573,22 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                 aria-live="assertive"
                 data-testid="challenge-winner-modal"
                 onClick={() => setWinnerModalChallengeId(null)}
-                className="fixed inset-0 z-[100] flex items-start justify-center bg-[#0F1D36]/45 backdrop-blur-md px-4 pt-[14vh] sm:pt-[18vh] pb-6 overflow-y-auto"
+                className="fixed inset-0 z-[100] flex items-start justify-center bg-[#0F1D36]/50 backdrop-blur-md px-4 pt-[12vh] sm:pt-[16vh] pb-6 overflow-y-auto"
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-sm rounded-3xl bg-white border-2 border-[#0F1D36] shadow-[0_14px_40px_rgba(15,29,54,0.35)] p-6 sm:p-7 text-center animate-view-enter"
+                  className="w-full max-w-sm rounded-3xl bg-white border-[3px] border-[#0F1D36] shadow-[0_8px_0_#0F1D36] p-6 sm:p-7 text-center animate-pop-in"
                 >
-                  <div className="mx-auto w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] text-[#0F1D36] flex items-center justify-center mb-3 shadow-sm">
+                  <div className="mx-auto w-16 h-16 rounded-2xl bg-[#FBBF24] border-[2.5px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] text-[#0F1D36] flex items-center justify-center mb-3">
                     <Trophy className="w-8 h-8" aria-hidden="true" />
                   </div>
 
                   <div
                     data-testid="challenge-winner-name-frame"
-                    className="mt-2 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/90 px-5 py-2.5 shadow-[0_4px_14px_rgba(29,78,216,0.18)] max-w-full"
+                    className="mt-2 mx-auto inline-flex items-center justify-center gap-2.5 rounded-2xl border-[2.5px] border-[#0F1D36] bg-[#DBEAFE] px-5 py-2.5 shadow-[0_3px_0_#1D4ED8] max-w-full"
                   >
                     {winnerPlayer && <PlayerAvatar avatarId={winnerPlayer.avatarId} size={36} />}
-                    <span className="font-display text-xl sm:text-2xl font-black text-[#0F1D36] truncate">
+                    <span className="font-display text-xl sm:text-2xl font-extrabold text-[#0F1D36] truncate">
                       {challenge.winnerPlayerName ?? winnerPlayer?.name ?? 'الفائز'}
                     </span>
                   </div>
@@ -596,10 +596,10 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
                   <div className="mt-4">
                     <span
                       dir="rtl"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-1.5 shadow-sm"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FBBF24] border-2 border-[#0F1D36] text-[#0F1D36] px-4 py-1.5 shadow-[0_2px_0_#0F1D36]"
                     >
-                      <span dir="ltr" className="font-mono-num text-xl font-black">
-                        +{challenge.pointsAwarded || CHALLENGE_POINTS}
+                      <span dir="ltr" className="inline-block font-mono-num text-xl font-extrabold">
+                        {'\u2066'}+{challenge.pointsAwarded || CHALLENGE_POINTS}{'\u2069'}
                       </span>
                       <span className="font-display text-sm font-extrabold">
                         نقطة
@@ -609,7 +609,7 @@ export const SurpriseChallengeScreen: React.FC<SurpriseChallengeScreenProps> = (
 
                   <p className="mt-4 text-sm font-extrabold text-[#0F1D36] leading-relaxed">
                     الإجابة الصحيحة هي:{' '}
-                    <span className="text-emerald-700">{challenge.question.correctAnswer}</span>
+                    <span className="text-[#166534]">{challenge.question.correctAnswer}</span>
                   </p>
                 </div>
               </div>

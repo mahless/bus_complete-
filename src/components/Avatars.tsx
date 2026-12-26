@@ -27,7 +27,7 @@ export const PlayerAvatar: React.FC<{
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-xl border border-[#0F1D36]/20 select-none ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-xl border-2 border-[#0F1D36] shadow-[0_2px_0_rgba(15,29,54,0.28)] select-none ${className}`}
       style={{ width: size, height: size, backgroundColor: meta.bg }}
       aria-hidden="true"
     >

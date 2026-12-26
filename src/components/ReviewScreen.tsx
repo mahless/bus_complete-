@@ -232,30 +232,30 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
   const syncingNow = isSyncingOwnAnswers || retryingManual;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 py-5 sm:py-8 animate-view-enter">
+    <div className="mx-auto w-full max-w-5xl px-3.5 sm:px-6 py-4 sm:py-8 animate-view-enter">
       {/* Answer Sync Status / Unstable Network Recovery Banner */}
       {(syncingNow || missingOwnLocalAnswers) && (
         <div
           role="status"
           aria-live="polite"
-          className="mb-4 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          className="mb-4 rounded-2xl border-[2.5px] border-[#0F1D36] bg-[#FEF3C7] shadow-[0_3px_0_#0F1D36] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-[#0F1D36]">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#0F1D36]">
             <RefreshCw
-              className={`w-4 h-4 text-amber-700 shrink-0 ${syncingNow ? 'animate-spin' : ''}`}
+              className={`w-4 h-4 text-[#D97706] shrink-0 ${syncingNow ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
             <span>
               {syncingNow
                 ? 'جارٍ مزامنة إجاباتك مع المضيف...'
-                : 'بعض إجاباتك لم تصل بعد بسبب ضعف الشبكة — اضغط لإعادة إرسالها الآن.'}
+                : 'بعض إجاباتك لم تصل بعد — اضغط لإعادة إرسالها الآن.'}
             </span>
           </div>
           {!syncingNow && onRetrySyncAnswers && (
             <button
               type="button"
               onClick={() => void handleManualRetry()}
-              className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F1D36] text-xs font-extrabold whitespace-nowrap btn-tactile"
+              className="min-h-[40px] px-4 rounded-xl game-btn game-btn-amber text-xs font-extrabold whitespace-nowrap"
             >
               إعادة إرسال إجاباتي
             </button>
@@ -271,51 +271,58 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         onClaimHost={onClaimHost}
       />
 
-      {/* Review Summary Banner (Top buttons removed — finalize button sits cleanly at bottom after review) */}
-      <section className="ticket-surface rounded-3xl p-5 sm:p-6 mb-5">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#0F1D36] flex items-center justify-center shrink-0">
-            <span className="font-display text-4xl font-black text-[#0F1D36]">{round.letter}</span>
+      {/* Review Summary Banner */}
+      <section className="game-card rounded-3xl p-4 sm:p-6 mb-5">
+        <div className="flex items-center gap-3.5 sm:gap-4">
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl game-cube-amber flex items-center justify-center shrink-0">
+            <span className="font-display text-4xl sm:text-5xl font-extrabold leading-none">
+              {round.letter}
+            </span>
           </div>
-          <div>
-            <h1 className="font-display text-xl sm:text-2xl font-black text-[#0F1D36]">
-              مراجعة واعتماد الإجابات — الجولة {round.roundNumber}
+          <div className="min-w-0">
+            <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[#0F1D36] leading-tight">
+              مراجعة الجولة {round.roundNumber}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            <p className="text-xs sm:text-sm font-bold text-[#263A5C] mt-1">
               {round.endReason === 'autobus_complete' && endedByPlayer
-                ? `أوقف «${endedByPlayer.name}» الجولة بضغط أوتوبيس كومبليت`
-                : `انتهى مؤقت ${round.durationSec || 120} ثانية وتم إغلاق جميع الإجابات تلقائيًا`}
-              {' · '}
-              المقبولة:{' '}
-              <strong className="font-mono-num text-emerald-700">{acceptedCount}</strong>
-              {duplicateCount > 0 && (
-                <>
-                  {' · '}
-                  المكررة:{' '}
-                  <strong className="font-mono-num text-amber-700">{duplicateCount}</strong>
-                </>
-              )}
-              {' · '}
-              المرفوضة:{' '}
-              <strong className="font-mono-num text-red-600">{rejectedCount}</strong>
+                ? `أوقف «${endedByPlayer.name}» الأتوبيس!`
+                : `انتهى وقت الجولة (${round.durationSec || 120} ثانية)`}
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#DCFCE7] border-2 border-[#15803D] text-[#166534] px-2 py-0.5">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>فريدة/مقبولة:</span>
+                <span className="font-mono-num">{acceptedCount}</span>
+              </span>
+              {duplicateCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[#FEF3C7] border-2 border-[#D97706] text-[#92400E] px-2 py-0.5">
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>مكررة:</span>
+                  <span className="font-mono-num">{duplicateCount}</span>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-xl bg-[#FEE2E2] border-2 border-[#DC2626] text-[#991B1B] px-2 py-0.5">
+                <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>مرفوضة:</span>
+                <span className="font-mono-num">{rejectedCount}</span>
+              </span>
+            </div>
           </div>
         </div>
 
         {(!isHost || settlingAnswers) && (
-          <div className="mt-4 pt-3.5 ticket-divider flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <div className="mt-4 pt-3 ticket-divider flex items-start gap-2 text-xs sm:text-sm font-bold text-[#263A5C] leading-relaxed">
             {isHost ? (
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D4ED8]">
+              <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1D4ED8]">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>جارٍ استلام آخر إجابات اللاعبين عبر الشبكة...</span>
+                <span>جارٍ استلام آخر إجابات اللاعبين...</span>
               </p>
             ) : (
               <>
-                <Crown className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <Crown className="w-4 h-4 text-[#D97706] fill-[#FBBF24] shrink-0 mt-0.5" aria-hidden="true" />
                 <p>
                   المضيف <strong className="text-[#0F1D36]">«{hostPlayer?.name ?? 'المضيف'}»</strong>{' '}
-                  هو المسؤول فقط عن مراجعة واعتماد الإجابات الصحيحة الآن — يمكنك متابعة القرارات مباشرة
-                  أدناه.
+                  يراجع الإجابات الآن — تابع القرارات مباشرة بالأسفل.
                 </p>
               </>
             )}
@@ -323,24 +330,24 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         )}
       </section>
 
-      {/* Interactive Category Filter Bar */}
+      {/* Interactive Category Filter Tabs */}
       <div
         role="tablist"
         aria-label="تصفية التصنيفات للمراجعة"
-        className="flex items-center gap-2 overflow-x-auto pb-2 mb-5"
+        className="flex items-center gap-2 overflow-x-auto pb-2 mb-4"
       >
         <button
           type="button"
           role="tab"
           aria-selected={selectedCategoryId === 'all'}
           onClick={() => setSelectedCategoryId('all')}
-          className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors ${
+          className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-display font-extrabold whitespace-nowrap shrink-0 border-2 transition-colors ${
             selectedCategoryId === 'all'
-              ? 'bg-[#0F1D36] text-white'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              ? 'bg-[#0F1D36] text-white border-[#0F1D36] shadow-[0_2px_0_#0F1D36]'
+              : 'bg-white border-[#0F1D36]/25 text-[#0F1D36] hover:border-[#1D4ED8]'
           }`}
         >
-          جميع التصنيفات ({room.settings.categories.length})
+          الكل ({room.settings.categories.length})
         </button>
         {room.settings.categories.map((cat) => (
           <button
@@ -349,10 +356,10 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
             role="tab"
             aria-selected={selectedCategoryId === cat.id}
             onClick={() => setSelectedCategoryId(cat.id)}
-            className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-display font-extrabold whitespace-nowrap shrink-0 border-2 transition-colors ${
               selectedCategoryId === cat.id
-                ? 'bg-[#1D4ED8] text-white'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                ? 'bg-[#1D4ED8] text-white border-[#0F1D36] shadow-[0_2px_0_#0F1D36]'
+                : 'bg-white border-[#0F1D36]/25 text-[#0F1D36] hover:border-[#1D4ED8]'
             }`}
           >
             {cat.label}
@@ -361,19 +368,22 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
       </div>
 
       {/* Category Answer Cards */}
-      <div className="space-y-6">
+      <div className="space-y-4 sm:space-y-5">
         {visibleCategories.map((cat) => {
           const matchingGroups = matchingGroupsByCategory.get(cat.id) ?? new Map<string, string[]>();
 
           return (
-            <section key={cat.id} className="ticket-surface rounded-3xl p-4 sm:p-6">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <h2 className="font-display text-lg font-extrabold text-[#0F1D36]">
+            <section key={cat.id} className="game-card rounded-3xl overflow-hidden">
+              <div className="bg-[#1D4ED8] border-b-[2.5px] border-[#0F1D36] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-display text-base sm:text-lg font-extrabold text-white">
                   {cat.label}
                 </h2>
+                <span className="text-[11px] font-extrabold text-[#FBBF24]">
+                  10 فريدة · 5 مكررة · 0 رفض
+                </span>
               </div>
 
-              <div className="mt-3 divide-y divide-slate-100">
+              <div className="p-3 sm:p-4 space-y-2.5">
                 {round.roundPlayerIds.map((pid) => {
                   const answerKey = makeAnswerKey(pid, cat.id);
                   const entry = round.answers[answerKey];
@@ -393,75 +403,92 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                   const isManualDuplicate = !entry.isEmpty && getEffectiveManualDuplicate(answerKey);
                   const isEffectivelyDuplicate = !isRejected && (isManualDuplicate || isMatchedDuplicate);
 
+                  const rowSurface = entry.isEmpty
+                    ? 'bg-[#F5F7FA] border-[#0F1D36]/20'
+                    : isRejected
+                      ? 'bg-[#FEE2E2]/55 border-[#DC2626]'
+                      : isEffectivelyDuplicate
+                        ? 'bg-[#FEF3C7]/70 border-[#D97706]'
+                        : 'bg-[#DCFCE7]/50 border-[#15803D]';
+
                   return (
                     <div
                       key={answerKey}
-                      className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-2.5 sm:gap-3"
+                      className={`rounded-2xl border-2 p-2.5 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 ${rowSurface}`}
                     >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                         <PlayerAvatar
                           avatarId={owner?.avatarId ?? 'bus_captain'}
                           size={40}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                            <span className="font-bold text-[#0F1D36]">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-[#263A5C]">
+                            <span className="font-extrabold text-[#0F1D36]">
                               {owner?.name ?? 'لاعب'}
                             </span>
                             {isOwnAnswer && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-bold text-[#1D4ED8]">إجابتك</span>
-                              </>
-                            )}
-                            {isManualDuplicate && !isRejected && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-bold text-amber-700">
-                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                  مكررة (5 نقاط)
-                                </span>
-                              </>
-                            )}
-                            {!isManualDuplicate && isMatchedDuplicate && !isRejected && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-bold text-amber-700">
-                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                  متطابقة ({dupGroup!.length} لاعبين · 5 نقاط)
-                                </span>
-                              </>
+                              <span className="text-[#1D4ED8] font-extrabold">(إجابتك)</span>
                             )}
                             {!entry.isEmpty && !entry.startsWithLetter && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-bold text-red-700">
-                                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                                  لا تبدأ بحرف {round.letter}
-                                </span>
-                              </>
+                              <span className="inline-flex items-center gap-1 font-extrabold text-[#991B1B]">
+                                <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                                لا تبدأ بـ {round.letter}
+                              </span>
                             )}
                           </div>
 
                           <p
-                            className={`mt-0.5 font-display text-lg font-extrabold break-words transition-colors ${
+                            className={`mt-0.5 font-display text-base sm:text-lg font-extrabold break-words ${
                               entry.isEmpty
-                                ? 'text-slate-400 font-medium text-base'
+                                ? 'text-[#263A5C]/50 text-sm sm:text-base'
                                 : isRejected
-                                  ? 'text-red-500/80 line-through decoration-2'
+                                  ? 'text-[#991B1B] line-through decoration-2'
                                   : 'text-[#0F1D36]'
                             }`}
                           >
-                            {entry.isEmpty ? 'لم يكتب إجابة (0 نقطة)' : entry.rawText}
+                            {entry.isEmpty ? 'لم يكتب إجابة' : entry.rawText}
                           </p>
+
+                          {!entry.isEmpty && (
+                            <p
+                              className={`text-[11px] font-extrabold mt-0.5 inline-flex items-center gap-1 ${
+                                isRejected
+                                  ? 'text-[#991B1B]'
+                                  : isEffectivelyDuplicate
+                                    ? 'text-[#92400E]'
+                                    : 'text-[#166534]'
+                              }`}
+                            >
+                              {isRejected ? (
+                                <>
+                                  <XCircle className="w-3 h-3" aria-hidden="true" />
+                                  <span>مرفوضة · 0 نقطة</span>
+                                </>
+                              ) : isEffectivelyDuplicate ? (
+                                <>
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                  <span>
+                                    {isManualDuplicate
+                                      ? 'مكررة · 5 نقاط'
+                                      : `متطابقة (${dupGroup!.length}) · 5 نقاط`}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                  <span>فريدة · 10 نقاط</span>
+                                </>
+                              )}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      {/* Host-Only Duplicate Toggle (م) + Reject Toggle (X) / Guest Live Status */}
+                      {/* Host-Only Duplicate Toggle (م) + Reject Toggle (X) / Guest Live Badge */}
                       <div className="flex items-center gap-2 shrink-0">
                         {entry.isEmpty ? (
-                          <span className="text-xs font-bold text-slate-400 whitespace-nowrap">
-                            فارغة · 0
+                          <span className="rounded-xl bg-white border border-[#0F1D36]/20 px-2.5 py-1 text-xs font-mono-num font-extrabold text-[#263A5C]/60 whitespace-nowrap">
+                            0
                           </span>
                         ) : isHost ? (
                           <>
@@ -482,12 +509,12 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                     ? 'متطابقة تلقائيًا (5 نقاط)'
                                     : 'احتساب الإجابة مكررة (5 نقاط)'
                               }
-                              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full inline-flex items-center justify-center font-display font-black text-base transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
+                              className={`w-11 h-11 rounded-2xl inline-flex items-center justify-center font-display font-extrabold text-base border-2 transition-all cursor-pointer disabled:opacity-60 ${
                                 isManualDuplicate && !isRejected
-                                  ? 'bg-amber-400 text-[#0F1D36] border-2 border-amber-600 shadow-sm ring-2 ring-amber-200'
+                                  ? 'bg-[#FBBF24] text-[#0F1D36] border-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
                                   : isMatchedDuplicate && !isRejected
-                                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-2 border-amber-400'
-                                    : 'bg-white hover:bg-amber-50 text-amber-600 border-2 border-amber-400'
+                                    ? 'bg-[#FEF3C7] text-[#92400E] border-[#0F1D36] shadow-[0_2px_0_#0F1D36]'
+                                    : 'bg-white hover:bg-[#FEF3C7] text-[#D97706] border-[#0F1D36]/40'
                               }`}
                             >
                               م
@@ -503,29 +530,26 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
                                   : `رفض إجابة ${owner?.name ?? ''} في ${cat.label}: ${entry.rawText}`
                               }
                               title={isRejected ? 'إلغاء الرفض' : 'رفض الإجابة'}
-                              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full inline-flex items-center justify-center transition-all touch-manipulation cursor-pointer disabled:opacity-60 ${
+                              className={`w-11 h-11 rounded-2xl inline-flex items-center justify-center border-2 transition-all cursor-pointer disabled:opacity-60 ${
                                 isRejected
-                                  ? 'bg-red-600 text-white border-2 border-red-700 shadow-sm ring-2 ring-red-200'
-                                  : 'bg-white hover:bg-red-50 text-red-600 border-2 border-red-500'
+                                  ? 'bg-[#DC2626] text-white border-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
+                                  : 'bg-white hover:bg-[#FEE2E2] text-[#DC2626] border-[#0F1D36]/40'
                               }`}
                             >
-                              <X className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
+                              <X className="w-5 h-5 stroke-[3]" aria-hidden="true" />
                             </button>
                           </>
                         ) : isRejected ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-bold whitespace-nowrap">
-                            <XCircle className="w-4 h-4" aria-hidden="true" />
-                            <span>مرفوضة</span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FEE2E2] border-2 border-[#DC2626] text-[#991B1B] text-xs font-extrabold whitespace-nowrap">
+                            <span className="font-mono-num">0</span>
                           </span>
                         ) : isEffectivelyDuplicate ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs sm:text-sm font-bold whitespace-nowrap">
-                            <Copy className="w-4 h-4" aria-hidden="true" />
-                            <span>مكررة</span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FEF3C7] border-2 border-[#D97706] text-[#92400E] text-xs font-extrabold whitespace-nowrap">
+                            <span dir="ltr" className="inline-block font-mono-num">+5</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-bold whitespace-nowrap">
-                            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                            <span>مقبولة</span>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#DCFCE7] border-2 border-[#15803D] text-[#166534] text-xs font-extrabold whitespace-nowrap">
+                            <span dir="ltr" className="inline-block font-mono-num">+10</span>
                           </span>
                         )}
                       </div>
@@ -538,24 +562,24 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
         })}
       </div>
 
-      {/* Bottom Host Finalize Action (Single Finalize Button After Marking Right & Wrong) */}
+      {/* Bottom Host Finalize Action */}
       {isHost && (
-        <div className="mt-6 flex justify-end">
+        <div className="mt-6 flex justify-end pb-safe">
           <button
             type="button"
             data-testid="finalize-review-btn"
             disabled={finalizing}
             onClick={() => void handleFinalizeClick()}
-            className="w-full sm:w-auto min-h-[50px] px-6 rounded-2xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center justify-center gap-2 btn-tactile disabled:opacity-70"
+            className="w-full sm:w-auto min-h-[54px] px-7 rounded-2xl game-btn game-btn-amber font-display font-extrabold text-base sm:text-lg inline-flex items-center justify-center gap-2"
           >
             {finalizing ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                <span>جارٍ اعتماد النتائج واحتساب النقاط...</span>
+                <span>جارٍ اعتماد النتائج...</span>
               </>
             ) : (
               <>
-                <Check className="w-5 h-5" aria-hidden="true" />
+                <Check className="w-5 h-5 stroke-[3]" aria-hidden="true" />
                 <span>اعتماد المراجعة وعرض النقاط</span>
               </>
             )}

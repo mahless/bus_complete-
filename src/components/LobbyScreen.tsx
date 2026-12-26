@@ -6,10 +6,11 @@ import {
   Copy,
   Crown,
   Edit3,
-  Link2,
   LogOut,
   Play,
   Plus,
+  Share2,
+  Ticket,
   Trash2,
   Users,
   Wifi,
@@ -51,13 +52,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const me = room.players.find((p) => p.id === currentPlayerId);
   const isHost = room.hostId === currentPlayerId;
 
-  const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [copiedType, setCopiedType] = useState<'code' | 'share' | null>(null);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatValue, setEditingCatValue] = useState('');
 
-  const copyText = async (text: string, type: 'code' | 'link') => {
+  const copyText = async (text: string, type: 'code' | 'share') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedType(type);
@@ -68,6 +69,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   const inviteUrl = `${window.location.origin}/?room=${room.code}`;
+
+  const handleShareInvite = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'أوتوبيس كومبليت',
+          text: `انضم إلى غرفتي في لعبة أوتوبيس كومبليت! رمز الغرفة: ${room.code}`,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or share failed — fall back to copying the invite link
+      }
+    }
+    await copyText(inviteUrl, 'share');
+  };
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +123,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const readyCount = room.players.filter((p) => p.isReady || p.isHost).length;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 animate-view-enter">
+    <div className="mx-auto w-full max-w-6xl px-3.5 sm:px-6 py-4 sm:py-8 animate-view-enter">
       {/* Host Inactivity Recovery Banner for Non-Hosts */}
       <HostClaimBanner
         room={room}
@@ -115,70 +132,70 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         onClaimHost={onClaimHost}
       />
 
-      {/* Room Invite Ticket Header */}
-      <section className="ticket-surface rounded-3xl p-5 sm:p-6 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div>
-          <p className="text-xs sm:text-sm font-bold text-slate-500">
-            غرفة الانتظار · رمز الدعوة الخاص
+      {/* Perforated Bus Ticket Header with Room Code + Copy + Share Icon */}
+      <section className="game-ticket rounded-3xl p-4 sm:p-6 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="min-w-0">
+          <p className="text-xs sm:text-sm font-extrabold text-[#0F1D36] flex items-center gap-1.5">
+            <Ticket className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+            <span>تذكرة الغرفة · شارك الرمز مع أصحابك</span>
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-3">
+
+          <div className="mt-2.5 flex items-center gap-2 sm:gap-2.5">
             <span
               data-testid="room-code-display"
               dir="ltr"
-              className="font-mono-num text-3xl sm:text-4xl font-bold tracking-[0.22em] text-[#1D4ED8]"
+              className="flex-1 min-w-0 sm:flex-none inline-flex items-center justify-center rounded-2xl bg-white border-[3px] border-[#0F1D36] shadow-[0_3px_0_#0F1D36] px-2.5 sm:px-4 py-1.5 font-mono-num text-2xl sm:text-4xl font-extrabold tracking-[0.14em] sm:tracking-[0.22em] text-[#1D4ED8] selectable-text"
             >
               {room.code}
             </span>
+
             <button
               type="button"
               onClick={() => void copyText(room.code, 'code')}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs sm:text-sm font-bold text-[#0F1D36] transition-colors whitespace-nowrap"
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[46px] px-3 sm:px-3.5 rounded-xl game-btn game-btn-white text-xs sm:text-sm font-extrabold whitespace-nowrap"
             >
               {copiedType === 'code' ? (
                 <>
-                  <Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-                  <span>تم نسخ الرمز</span>
+                  <Check className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <span className="text-[#1D4ED8]">تم</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-4 h-4" aria-hidden="true" />
-                  <span>نسخ الرمز</span>
+                  <Copy className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <span>نسخ</span>
                 </>
               )}
             </button>
+
             <button
               type="button"
-              onClick={() => void copyText(inviteUrl, 'link')}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs sm:text-sm font-bold text-[#1D4ED8] transition-colors whitespace-nowrap"
+              onClick={() => void handleShareInvite()}
+              aria-label={copiedType === 'share' ? 'تم نسخ رابط الدعوة' : 'مشاركة'}
+              title={copiedType === 'share' ? 'تم نسخ رابط الدعوة' : 'مشاركة'}
+              className="shrink-0 inline-flex items-center justify-center w-[46px] h-[46px] rounded-xl game-btn game-btn-blue"
             >
-              {copiedType === 'link' ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-                  <span>تم نسخ رابط الدعوة</span>
-                </>
+              {copiedType === 'share' ? (
+                <Check className="w-5 h-5 text-[#FBBF24] stroke-[2.8]" aria-hidden="true" />
               ) : (
-                <>
-                  <Link2 className="w-4 h-4" aria-hidden="true" />
-                  <span>نسخ رابط الدعوة</span>
-                </>
+                <Share2 className="w-5 h-5 text-[#FBBF24]" aria-hidden="true" />
               )}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="pt-4 lg:pt-0 lg:ps-5 border-t-2 lg:border-t-0 lg:border-s-2 border-dashed border-[#0F1D36]/25 flex flex-wrap items-center gap-2.5 shrink-0">
           {!isHost && me && (
             <button
               type="button"
               onClick={onToggleReady}
-              className={`min-h-[46px] px-5 rounded-xl font-bold text-sm flex items-center gap-2 whitespace-nowrap btn-tactile ${
+              className={`min-h-[50px] px-5 rounded-2xl font-display font-extrabold text-sm sm:text-base flex items-center gap-2 whitespace-nowrap game-btn ${
                 me.isReady
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'bg-amber-400 text-[#0F1D36] hover:bg-amber-300'
+                  ? 'bg-[#DCFCE7] text-[#166534] hover:bg-[#BBF7D0]'
+                  : 'game-btn-amber'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-              <span>{me.isReady ? 'أنت مستعد — إلغاء' : 'أنا مستعد للعب'}</span>
+              <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+              <span>{me.isReady ? 'مستعد — إلغاء' : 'أنا مستعد!'}</span>
             </button>
           )}
 
@@ -186,94 +203,108 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <button
               type="button"
               onClick={onStartRound}
-              className="min-h-[48px] px-6 rounded-xl bg-[#1D4ED8] hover:bg-[#163A9E] text-white font-display font-extrabold text-sm sm:text-base flex items-center gap-2 whitespace-nowrap btn-tactile"
+              className="min-h-[52px] px-6 rounded-2xl game-btn game-btn-blue font-display font-extrabold text-base sm:text-lg flex items-center gap-2 whitespace-nowrap"
             >
-              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-              <span>ابدأ اللعبة الآن</span>
+              <Play className="w-5 h-5 fill-[#FBBF24] text-[#FBBF24]" aria-hidden="true" />
+              <span>ابدأ الرحلة الآن</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onLeaveRoom}
-            className="inline-flex items-center gap-1.5 min-h-[46px] px-4 rounded-xl bg-white border border-red-200 text-red-700 hover:bg-red-50 text-sm font-bold whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[50px] px-4 rounded-2xl game-btn bg-white text-[#0F1D36] hover:bg-[#EFF6FF] text-sm font-extrabold whitespace-nowrap"
           >
-            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <LogOut className="w-4 h-4 text-[#163A9E]" aria-hidden="true" />
             <span>مغادرة</span>
           </button>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Players List */}
-        <section className="lg:col-span-5 ticket-surface rounded-3xl p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-100">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Players Cards Grid */}
+        <section className="lg:col-span-5 game-card rounded-3xl p-4 sm:p-6">
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b-2 border-[#DBEAFE]">
             <h2 className="font-display text-lg font-extrabold text-[#0F1D36] flex items-center gap-2">
-              <Users className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />
-              <span>اللاعبون ({room.players.length})</span>
+              <span className="w-8 h-8 rounded-xl bg-[#1D4ED8] border-2 border-[#0F1D36] text-white inline-flex items-center justify-center">
+                <Users className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span>الركاب ({room.players.length})</span>
             </h2>
-            <span className="text-xs font-bold text-slate-500">
-              المستعدون: {readyCount} / {room.players.length}
+            <span className="text-xs font-extrabold text-[#0F1D36] bg-[#FEF3C7] border-2 border-[#0F1D36] rounded-xl px-2.5 py-1 font-mono-num">
+              جاهز {readyCount}/{room.players.length}
             </span>
           </div>
 
-          <ul className="mt-4 divide-y divide-slate-100" data-testid="lobby-players-list">
+          <ul className="mt-4 space-y-2.5" data-testid="lobby-players-list">
             {room.players.map((p) => {
               const isMe = p.id === currentPlayerId;
+              const isIdleHost =
+                p.isHost &&
+                !isMe &&
+                Date.now() + serverOffsetMs - (p.lastSeenAt || 0) >= 65_000;
+              const appearsOnline = p.isOnline && !isIdleHost;
+              const isReady = p.isReady || p.isHost;
+
               return (
-                <li key={p.id} className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                <li
+                  key={p.id}
+                  className={`rounded-2xl border-2 border-[#0F1D36] p-3 flex items-center justify-between gap-3 ${
+                    isMe
+                      ? 'bg-[#EFF6FF] shadow-[0_3px_0_#1D4ED8]'
+                      : 'bg-white shadow-[0_3px_0_rgba(15,29,54,0.12)]'
+                  }`}
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <PlayerAvatar avatarId={p.avatarId} size={44} />
+                    <PlayerAvatar avatarId={p.avatarId} size={46} />
                     <div className="min-w-0">
-                      <p className="font-bold text-sm sm:text-base text-[#0F1D36] truncate flex items-center gap-1.5 flex-wrap">
+                      <p className="font-display font-extrabold text-sm sm:text-base text-[#0F1D36] truncate flex items-center gap-1.5 flex-wrap">
                         <span>{p.name}</span>
-                        {isMe && <span className="text-xs font-bold text-[#1D4ED8]">(أنت)</span>}
+                        {isMe && (
+                          <span className="text-[11px] font-extrabold text-[#1D4ED8]">(أنت)</span>
+                        )}
                       </p>
-                      <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold">
                         {p.isHost && (
                           <>
-                            <span className="inline-flex items-center gap-1 font-bold text-amber-700">
-                              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-                              مضيف
+                            <span className="inline-flex items-center gap-1 text-[#D97706] whitespace-nowrap">
+                              <Crown className="w-3.5 h-3.5 fill-[#FBBF24] shrink-0" aria-hidden="true" />
+                              المضيف
                             </span>
-                            <span aria-hidden="true">·</span>
+                            <span aria-hidden="true" className="text-[#93C5FD]">·</span>
                           </>
                         )}
-                        {(() => {
-                          const isIdleHost =
-                            p.isHost &&
-                            !isMe &&
-                            Date.now() + serverOffsetMs - (p.lastSeenAt || 0) >= 65_000;
-                          const appearsOnline = p.isOnline && !isIdleHost;
-                          return (
-                            <span
-                              className={`inline-flex items-center gap-1 font-medium ${
-                                appearsOnline ? 'text-emerald-700' : 'text-slate-400'
-                              }`}
-                            >
-                              {appearsOnline ? (
-                                <>
-                                  <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-                                  متصل
-                                </>
-                              ) : (
-                                <>
-                                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {p.isOnline ? 'غير نشط' : 'غير متصل'}
-                                </>
-                              )}
-                            </span>
-                          );
-                        })()}
+                        <span
+                          className={`inline-flex items-center gap-1 whitespace-nowrap ${
+                            appearsOnline ? 'text-[#1D4ED8]' : 'text-[#263A5C]/55'
+                          }`}
+                        >
+                          {appearsOnline ? (
+                            <>
+                              <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+                              متصل
+                            </>
+                          ) : (
+                            <>
+                              <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                              {p.isOnline ? 'غير نشط' : 'غير متصل'}
+                            </>
+                          )}
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="shrink-0 text-xs font-bold">
-                    {p.isReady || p.isHost ? (
-                      <span className="text-emerald-700">مستعد</span>
+                  <div className="shrink-0">
+                    {isReady ? (
+                      <span className="inline-flex items-center gap-1 rounded-xl bg-[#DCFCE7] border-2 border-[#15803D] text-[#166534] px-2.5 py-1 text-xs font-extrabold">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                        مستعد
+                      </span>
                     ) : (
-                      <span className="text-slate-400">في الانتظار</span>
+                      <span className="inline-flex items-center rounded-xl bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#263A5C] px-2.5 py-1 text-xs font-extrabold">
+                        ينتظر
+                      </span>
                     )}
                   </div>
                 </li>
@@ -282,31 +313,32 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </ul>
 
           {room.players.length === 1 && (
-            <p className="mt-4 pt-4 ticket-divider text-xs sm:text-sm text-slate-600 leading-relaxed">
-              شارك رمز الغرفة <strong className="font-mono-num text-[#0F1D36]">{room.code}</strong> مع
-              أصدقائك للانضمام من هواتفهم، أو ابدأ فورًا لتجربة جولة سريعة.
-            </p>
+            <div className="mt-4 pt-3.5 ticket-divider text-xs sm:text-sm font-medium text-[#263A5C] leading-relaxed">
+              شارك تذكرة الغرفة <strong className="font-mono-num text-[#1D4ED8]">{room.code}</strong> مع
+              أصدقائك أو اضغط <strong className="text-[#0F1D36]">ابدأ الرحلة الآن</strong> لتجربة سريعة.
+            </div>
           )}
         </section>
 
         {/* Room Settings & Categories */}
-        <section className="lg:col-span-7 ticket-surface rounded-3xl p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+        <section className="lg:col-span-7 game-card rounded-3xl p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b-2 border-[#DBEAFE]">
             <h2 className="font-display text-lg font-extrabold text-[#0F1D36]">
-              إعدادات الجولة والتصنيفات
+              إعدادات الرحلة والتصنيفات
             </h2>
-            <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-              مدة الجولة: <span className="font-mono-num text-[#0F1D36]">{room.settings.roundDurationSec || 120}</span> ثانية
+            <span className="text-xs font-extrabold text-[#0F1D36] bg-[#EFF6FF] border-2 border-[#0F1D36] rounded-xl px-2.5 py-1 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+              <span className="font-mono-num">{room.settings.roundDurationSec || 120}</span>
+              <span>ثانية للجولة</span>
             </span>
           </div>
 
-          {/* Rounds Count Control */}
+          {/* Rounds Count Cubes */}
           <div className="mt-5">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-sm font-bold text-[#0F1D36]">عدد الجولات</span>
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="text-sm font-extrabold text-[#0F1D36]">عدد الجولات</span>
               {!isHost && (
-                <span className="text-xs text-slate-500">يتحكم المضيف في الإعدادات</span>
+                <span className="text-xs font-bold text-[#1D4ED8]">يحددها المضيف</span>
               )}
             </div>
             <div className="grid grid-cols-5 gap-2">
@@ -319,10 +351,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     disabled={!isHost}
                     onClick={() => onUpdateSettings({ totalRounds: count })}
                     aria-pressed={active}
-                    className={`min-h-[44px] rounded-xl font-mono-num font-bold text-sm border-2 transition-colors ${
+                    className={`min-h-[48px] rounded-2xl font-mono-num font-extrabold text-base border-[2.5px] transition-all ${
                       active
-                        ? 'border-[#0F1D36] bg-amber-400 text-[#0F1D36]'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 disabled:hover:border-slate-200'
+                        ? 'border-[#0F1D36] bg-[#FBBF24] text-[#0F1D36] shadow-[0_3px_0_#0F1D36]'
+                        : 'border-[#0F1D36]/25 bg-white text-[#0F1D36] hover:border-[#1D4ED8] disabled:opacity-65'
                     }`}
                   >
                     {count}
@@ -334,12 +366,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {/* Categories Manager */}
           <div className="mt-6 pt-5 ticket-divider">
-            <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h3 className="font-display text-base font-extrabold text-[#0F1D36]">
                 التصنيفات ({room.settings.categories.length} / {MAX_CATEGORIES})
               </h3>
-              <span className="text-xs text-slate-500">
-                فريدة: 10 نقاط · مكررة: 5 نقاط
+              <span className="text-xs font-bold text-[#263A5C]">
+                فريدة: 10 · مكررة: 5
               </span>
             </div>
 
@@ -349,7 +381,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 return (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 min-h-[52px]"
+                    className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[#EFF6FF] border-2 border-[#0F1D36] shadow-[0_2px_0_rgba(15,29,54,0.12)] min-h-[54px]"
                   >
                     {isEditing ? (
                       <div className="flex items-center gap-1.5 w-full">
@@ -368,33 +400,33 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                               setEditingCatId(null);
                             }
                           }}
-                          className="flex-1 min-w-0 min-h-[36px] px-2.5 rounded-lg border border-[#1D4ED8] bg-white text-sm font-bold text-[#0F1D36] focus:outline-none"
+                          className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-xl border-2 border-[#1D4ED8] bg-white text-sm font-bold text-[#0F1D36] focus:outline-none"
                           autoFocus
                         />
                         <button
                           type="button"
                           onClick={() => handleSaveEditCategory(cat.id)}
                           aria-label={`حفظ تعديل التصنيف ${cat.label}`}
-                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-[#15803D] border-2 border-[#0F1D36] text-white"
                         >
-                          <Check className="w-4 h-4" />
+                          <Check className="w-4 h-4 stroke-[3]" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingCatId(null)}
                           aria-label="إلغاء التعديل"
-                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg bg-slate-200 text-slate-700 hover:bg-slate-300"
+                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-white border-2 border-[#0F1D36] text-[#0F1D36]"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono-num text-xs font-bold text-slate-400">
-                            {String(idx + 1).padStart(2, '0')}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#1D4ED8] text-white font-mono-num text-xs font-extrabold flex items-center justify-center border border-[#0F1D36] shrink-0">
+                            {idx + 1}
                           </span>
-                          <span className="font-bold text-sm text-[#0F1D36] truncate">
+                          <span className="font-display font-extrabold text-sm sm:text-base text-[#0F1D36] truncate">
                             {cat.label}
                           </span>
                         </div>
@@ -408,7 +440,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                 setCategoryError(null);
                               }}
                               aria-label={`تعديل تصنيف ${cat.label}`}
-                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D4ED8] hover:bg-white transition-colors"
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl bg-white border-2 border-[#0F1D36]/20 text-[#1D4ED8] hover:border-[#0F1D36] transition-colors"
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
@@ -417,7 +449,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                               disabled={room.settings.categories.length <= MIN_CATEGORIES}
                               onClick={() => handleDeleteCategory(cat.id)}
                               aria-label={`حذف تصنيف ${cat.label}`}
-                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-600 hover:bg-white disabled:opacity-35 transition-colors"
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl bg-white border-2 border-[#0F1D36]/20 text-[#263A5C] hover:bg-[#DBEAFE] hover:text-[#0F1D36] hover:border-[#0F1D36] disabled:opacity-35 transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -445,20 +477,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     setNewCategoryName(e.target.value);
                     if (categoryError) setCategoryError(null);
                   }}
-                  className="flex-1 min-h-[46px] px-4 rounded-xl border-2 border-slate-200 bg-white text-sm font-medium text-[#0F1D36] placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none"
+                  className="flex-1 min-h-[48px] px-4 rounded-2xl border-[2.5px] border-[#0F1D36] bg-white text-sm font-bold text-[#0F1D36] placeholder:text-[#263A5C]/50 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
                 />
                 <button
                   type="submit"
-                  className="min-h-[46px] px-5 rounded-xl bg-[#0F1D36] hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[48px] px-5 rounded-2xl game-btn game-btn-navy font-display text-sm font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <Plus className="w-4 h-4 text-[#FBBF24]" aria-hidden="true" />
                   <span>إضافة تصنيف</span>
                 </button>
               </form>
             )}
 
             {categoryError && (
-              <p role="alert" className="mt-2 text-xs font-bold text-red-700">
+              <p role="alert" className="mt-2 text-xs font-extrabold text-[#DC2626]">
                 {categoryError}
               </p>
             )}
